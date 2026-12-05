@@ -14,7 +14,7 @@
   },
   // Hesaplar, oturumlar ve sohbetler: glassly.biz'deki MEVCUT veritabanıyla aynı olmalı.
   // Cloudflare paneli → Storage & databases → D1 → glassly-db → "Database ID" değerini buraya yapıştır.
-  "d1_databases": [{ "binding": "DB", "database_name": "glassly-db", "database_id": "BURAYA-D1-KIMLIGINI-YAZ" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "glassly-db", "database_id": "60fbac03-c3f3-43b6-b602-660d979b5f7d" }],
   // Cloudflare'in ücretsiz Workers AI'ı: anahtar gerekmez, günlük ücretsiz kota vardır
   "ai": { "binding": "AI" },
   // glassly.biz alan adı panelden bağlanır: Settings → Domains & Routes → Add → Custom domain
