@@ -1,0 +1,16 @@
+{
+  "name": "glassly-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Glassly web uygulaması ve bulut (ai.glassly.biz): Cloudflare Workers + D1",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "dil": "node scripts/dil-uret.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.86.0"
+  },
+  "license": "MIT"
+}

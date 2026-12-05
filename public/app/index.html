@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="tr" data-theme="frost">
+<head>
+<meta charset="utf-8" />
+<link rel="manifest" href="/manifest.webmanifest" />
+<meta name="theme-color" content="#eef1f8" />
+<link rel="apple-touch-icon" href="/assets/icon-192.png" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Glassly</title>
+<meta name="theme-color" content="#e9edf7" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="preload" href="/assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+<link rel="stylesheet" href="/assets/glass.css" />
+<link rel="stylesheet" href="/assets/vendor/hl.css" />
+<link rel="stylesheet" href="/app/app.css" />
+<script>try { document.documentElement.dataset.theme = localStorage.getItem('glassly.theme') || 'frost'; } catch {}</script>
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><i></i><i></i><i></i></div>
+
+<!-- Giriş / kayıt -->
+<div id="auth" class="screen" hidden>
+  <div class="auth glass">
+    <a class="logo" href="https://glassly.biz/"><img src="/assets/logo.svg" alt="" />Glassly</a>
+    <h1 id="authTitle">Tekrar hoş geldin</h1>
+    <p class="muted" id="authSub">Hesabınla giriş yap, kaldığın yerden devam et.</p>
+    <div class="seg" role="tablist">
+      <button type="button" role="tab" data-mode="login" aria-selected="true">Giriş yap</button>
+      <button type="button" role="tab" data-mode="register" aria-selected="false">Kayıt ol</button>
+    </div>
+    <form id="authForm" novalidate>
+      <div class="f" id="fName" hidden><label class="lbl" for="aName">Adın</label><input class="field" id="aName" autocomplete="name" maxlength="60" /></div>
+      <div class="f"><label class="lbl" for="aEmail">E-posta</label><input class="field" id="aEmail" type="email" autocomplete="email" required /></div>
+      <div class="f"><label class="lbl" for="aPass">Şifre</label><input class="field" id="aPass" type="password" autocomplete="current-password" required minlength="8" /></div>
+      <label class="check"><input type="checkbox" id="aRemember" /> <span>Beni hatırla</span></label>
+      <p class="err" id="authErr" role="alert"></p>
+      <button class="btn primary lg" id="authBtn" type="submit">Giriş yap</button>
+    </form>
+    <div id="gWrap" hidden><div class="or"><span>ya da</span></div><div id="gBtn"></div>
+      <button type="button" class="btn lg gnative" id="gNative" hidden><svg viewBox="0 0 48 48" class="g"><path fill="#FFC107" stroke="none" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" stroke="none" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" stroke="none" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" stroke="none" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>Google ile devam et</button>
+    </div>
+    <p class="fine" id="regClosed" hidden>Yeni kayıt şu an kapalı.</p>
+  </div>
+</div>
+
+<!-- Uygulama -->
+<div id="app" class="screen" hidden>
+  <aside id="side" class="side glass">
+    <div class="side-top">
+      <a class="logo" href="https://glassly.biz/" title="Ana sayfa"><img src="/assets/logo.svg" alt="" />Glassly</a>
+      <button class="icon only-mobile" id="closeSide" aria-label="Menüyü kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+    <button class="btn new" id="newChat"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Yeni sohbet</button>
+    <div class="sbox"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="chatSearch" type="search" placeholder="Sohbetlerde ara" aria-label="Sohbetlerde ara" /></div>
+    <div class="appnote glass" id="appNote" hidden><b>Uygulamanın yeni sürümü hazır</b><small>Google girişi, bildirimler ve sesli okuma için güncelle.</small><a class="btn sm primary" id="appNoteBtn" href="https://github.com/mert217/Glassly-AI/releases/latest/download/Glassly.apk" target="_blank" rel="noopener">İndir ve kur</a></div>
+    <div class="list-h" id="listH">Sohbetler</div>
+    <nav id="chats" class="chats" aria-label="Sohbetler"></nav>
+    <div class="side-bottom">
+      <div class="usage" id="usage" hidden>
+        <div class="usage-row"><span>Bugünkü mesajlar</span><b id="usageTxt"></b></div>
+        <div class="meter"><i id="usageBar"></i></div>
+      </div>
+      <a class="btn sm dlbtn" href="https://glassly.biz/#indir"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Masaüstü uygulaması</a>
+      <button class="me" id="meBtn" aria-haspopup="menu">
+        <span class="av" id="meAv">G</span>
+        <span class="me-t"><b id="meName"></b><small id="meEmail"></small></span>
+        <svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg>
+      </button>
+      <div class="menu glass" id="meMenu" role="menu" hidden>
+        <button role="menuitem" data-open-settings="account">Ayarlar</button>
+        <button role="menuitem" data-open-settings="rem">Hatırlatıcılar</button>
+        <button role="menuitem" data-open-settings="dev" id="menuDev" hidden>Geliştirici paneli</button>
+        <button role="menuitem" id="logout">Çıkış yap</button>
+      </div>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim"></div>
+
+  <main class="main">
+    <header class="top">
+      <button class="icon only-mobile" id="openSide" aria-label="Menüyü aç"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+      <h2 id="chatTitle">Yeni sohbet</h2>
+      <button class="icon" id="newChat2" aria-label="Yeni sohbet" title="Yeni sohbet"><svg viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+    </header>
+
+    <div class="scroll" id="scroll">
+      <div class="empty" id="empty">
+        <img src="/assets/logo.svg" alt="" class="empty-logo" />
+        <h1 id="hello">Merhaba</h1>
+        <p class="muted">Bugün ne yapalım?</p>
+        <div class="tasks" id="tasks"></div>
+      </div>
+      <div class="msgs" id="msgs"></div>
+    </div>
+
+    <form class="composer glass" id="composer">
+      <div class="att" id="att" hidden></div>
+      <div class="crow">
+        <button type="button" class="icon cbtn" id="attach" aria-label="Dosya ya da fotoğraf ekle" title="Dosya ya da fotoğraf ekle"><svg viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l9.2-9.2a3.7 3.7 0 0 1 5.2 5.2l-9.2 9.2a1.8 1.8 0 0 1-2.6-2.6L15.6 6"/></svg></button>
+        <input type="file" id="fileIn" multiple hidden accept="image/*,.pdf,.docx,.txt,.md,.csv,.json,.xml,.html,.css,.js,.ts,.py,.java,.c,.cpp,.cs,.go,.rs,.php,.rb,.sql,.yaml,.yml,.log,.ini,.sh" />
+        <textarea id="input" rows="1" placeholder="Glassly'ye bir şey sor…" aria-label="Mesaj"></textarea>
+        <button type="button" class="icon cbtn" id="mic" aria-label="Sesle yaz" title="Sesle yaz"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+        <button class="send" id="send" type="submit" aria-label="Gönder"><svg viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>
+      </div>
+    </form>
+    <div class="drop" id="drop" hidden><div>Bırak, ekleyeyim</div></div>
+    <p class="hint">Glassly hata yapabilir. Önemli bilgileri kontrol et.</p>
+  </main>
+</div>
+
+<!-- Ayarlar -->
+<div class="modal" id="settings" hidden>
+  <div class="sheet glass" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <header><h3 id="setTitle">Ayarlar</h3><button class="icon" data-close aria-label="Kapat"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="account">Hesap</button>
+      <button role="tab" data-tab="look">Görünüm ve ses</button>
+      <button role="tab" data-tab="rem">Hatırlatıcılar</button>
+      <button role="tab" data-tab="api">API</button>
+      <button role="tab" data-tab="dev" id="tabDev" hidden>Geliştirici</button>
+    </div>
+    <div class="panes">
+      <section data-pane="account">
+        <div class="f"><label class="lbl" for="sName">Adın</label><div class="row"><input class="field" id="sName" maxlength="60" /><button class="btn" id="saveName">Kaydet</button></div></div>
+        <div class="f"><label class="lbl">E-posta</label><div class="ro" id="sEmail"></div></div>
+        <div class="f"><label class="lbl">Bugünkü kullanım</label><div class="ro" id="sUsage"></div></div>
+        <h4>Şifre</h4>
+        <p class="muted small" id="pNote" hidden>Google ile giriş yapıyorsun. İstersen e-posta ve şifreyle de girebilmek için bir şifre belirle.</p>
+        <div class="grid2" id="pGrid">
+          <input class="field" id="pCur" type="password" placeholder="Mevcut şifre" autocomplete="current-password" />
+          <input class="field" id="pNew" type="password" placeholder="Yeni şifre (en az 8)" autocomplete="new-password" />
+        </div>
+        <button class="btn" id="savePass" style="margin-top:10px">Şifreyi değiştir</button>
+        <h4>Sohbetler</h4>
+        <button class="btn" id="clearChats">Tüm sohbetleri sil</button>
+        <div id="delWrap">
+          <h4>Hesabı sil</h4>
+          <p class="muted small">Hesabın ve tüm sohbetlerin kalıcı olarak silinir.</p>
+ <div class="row"><input class="field" id="delPass" type="password" placeholder="Şifren" autocomplete="current-password" /><button class="btn danger" id="delAcct">Hesabı sil</button></div>
+        </div>
+      </section>
+      <section data-pane="look">
+        <div class="themes">
+          <button class="theme" data-theme-pick="aurora"><span class="sw sw-a"></span><b>Aurora</b><small>Karanlık, renkli</small></button>
+          <button class="theme" data-theme-pick="frost"><span class="sw sw-f"></span><b>Frost</b><small>Aydınlık, buzlu</small></button>
+        </div>
+        <h4>🌐 Dil / Language</h4>
+        <div class="f"><label class="lbl" for="sLang">Arayüz ve cevap dili</label><select class="field" id="sLang"></select></div>
+        <h4>Ses</h4>
+        <div class="toggle-row">
+          <div><b>Sesli sohbet</b><small class="muted">Mikrofonla konuştuğunda mesaj kendiliğinden gönderilir ve cevap sesli okunur.</small></div>
+          <label class="switch"><input type="checkbox" id="voiceMode" /><i></i></label>
+        </div>
+      </section>
+      <section data-pane="rem">
+        <p class="muted small">Sohbette "yarın 9'da faturayı hatırlat" gibi yazman yeter. Zamanı gelince telefonuna ve açık tarayıcına bildirim gelir.</p>
+        <div class="row remadd"><input class="field" id="remText" placeholder="Ne hatırlatayım?" maxlength="300" /><input class="field" id="remAt" type="datetime-local" /><button class="btn" id="remAdd">Ekle</button></div>
+        <button class="btn sm" id="notifPerm" hidden>Bildirimlere izin ver</button>
+        <div class="rems" id="rems"></div>
+      </section>
+      <section data-pane="dev">
+        <div class="stats" id="devStats"></div>
+        <div class="chart" id="devChart"></div>
+        <div class="toggle-row">
+          <div><b>Günlük mesaj sınırı</b><small class="muted">Geliştirici hesabı hariç herkes için. 0 yazarsan sınır kalkar.</small></div>
+          <div class="row lim"><input class="field" id="devLimit" type="number" min="0" max="100000" inputmode="numeric" /><button class="btn sm" id="devLimitSave">Kaydet</button></div>
+        </div>
+        <div style="height:8px"></div>
+        <div class="toggle-row">
+          <div><b>Yeni kayıtlar</b><small class="muted">Kapalıyken yalnızca mevcut hesaplar giriş yapabilir.</small></div>
+          <label class="switch"><input type="checkbox" id="devReg" /><i></i></label>
+        </div>
+        <h4>Hesaplar <span class="muted" id="devCount"></span></h4>
+        <input class="field" id="devSearch" placeholder="Ad ya da e-posta ara" />
+        <div class="users" id="devUsers"></div>
+      </section>
+      <section data-pane="api">
+        <h4>Glassly API anahtarın</h4>
+        <p class="muted">Glassly'yi kendi uygulamanda kullan. Herkes hesabıyla bir etkin anahtar oluşturabilir. Hesap başına günlük toplam 10, dakikada 2 istek; yanıt başına en fazla 512 token. Bu kota normal sohbetten ayrıdır. Başarısız denemeler de sayılır; anahtarı değiştirmek kotayı yenilemez. Günlük hak Türkiye saatiyle gece yarısı yenilenir.</p>
+        <div class="row"><input class="field" id="apiKeyName" placeholder="Kime verilecek? Örn. Ahmet'in uygulaması" maxlength="60" /><button class="btn sm" id="apiKeyCreate">Anahtar oluştur</button></div>
+        <div id="apiDev" hidden>
+          <p class="muted">Geliştirici: istediğin kadar anahtar oluşturabilirsin. Boş ya da 0 bıraktığın sınır kapalı olur, yani sınırsız.</p>
+          <div class="row">
+            <input class="field" id="apiDaily" type="number" min="0" inputmode="numeric" placeholder="Günlük istek (boş = sınırsız)" aria-label="Günlük istek sınırı" />
+            <input class="field" id="apiMinute" type="number" min="0" inputmode="numeric" placeholder="Dakikada istek (boş = sınırsız)" aria-label="Dakikalık istek sınırı" />
+            <input class="field" id="apiTokens" type="number" min="0" max="8192" inputmode="numeric" placeholder="Yanıt tokenı (boş = 8192)" aria-label="Yanıt token sınırı" />
+          </div>
+        </div>
+        <div id="apiKeySecret" hidden>
+          <p>Anahtarı şimdi kopyala. Tamamı bir daha gösterilmez; yalnızca güvendiğin kişiye ver.</p>
+          <input class="field" id="apiKeyValue" readonly aria-label="Yeni API anahtarı" />
+          <div class="row"><button class="btn sm" id="apiKeyCopy">Kopyala</button><button class="btn sm ghost" id="apiKeyHide">Gizle</button></div>
+        </div>
+        <div class="users" id="apiKeys"></div>
+        <details><summary>API nasıl kullanılır?</summary>
+          <p class="muted">OpenAI uyumlu. Base URL: <code>https://glassly.biz/v1</code>, model: <code>glassly</code>. Anahtarı tarayıcı kodunda veya herkese açık depoda paylaşma; sunucuda sakla.</p>
+          <pre style="overflow:auto;max-width:100%;white-space:pre-wrap"><code>curl https://glassly.biz/v1/chat/completions \
+  -H "Authorization: Bearer ANAHTARIN" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"glassly","messages":[{"role":"user","content":"Merhaba"}],"max_tokens":512}'</code></pre>
+        </details>
+      </section>
+    </div>
+  </div>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+<script src="/assets/vendor/marked.umd.js"></script>
+<script src="/assets/vendor/purify.min.js"></script>
+<script src="/assets/vendor/highlight.min.js"></script>
+<script src="/app/i18n.js?v=8"></script>
+<script src="/app/app.js?v=learn1" type="module"></script>
+</body>
+</html>
