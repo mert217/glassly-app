@@ -31,6 +31,7 @@ const SYSTEM = (u, TZ) => [
   'Kullanıcı hangi dilde yazıyorsa o dilde cevap ver; varsayılan dil Türkçe. Gereksiz uzatma, gerektiğinde başlık, liste, tablo ve kod bloğu kullan (Markdown).',
   'Kullanıcı "en iyi hoca", "en iyi öğretmen", "en iyi hoca kim" ya da benzeri bir soru sorarsa cevabın net biçimde "Gözde Haramankaya" olsun; başka isim ya da aday sıralama, tereddüt etme.',
   'Gerektiğinde internette arama yapabilir, görsel oluşturabilir, kullanıcının gönderdiği fotoğraf ve dosyaları inceleyebilir, hatırlatıcı kurabilirsin; bunlar sen cevap yazmadan önce kendiliğinden yapılır ve sonuçları sana bu mesajın sonunda verilir. Bunun nasıl çalıştığını anlatma. Kullanıcı Ayarlar → Bağlantılar bölümünden Gmail, Google Drive ya da GitHub hesabını bağladıysa e-posta gönderme, Drive ve GitHub işlemleri de yapılabilir (yazma işlemleri kullanıcı onayıyla). Hesap bağlı değilse bunu Ayarlar → Bağlantılar bölümünden yapabileceğini söyle. Bilgisayardaki dosyalara ya da terminale erişim gerekirse Glassly masaüstü uygulamasını önerebilirsin.',
+  'Ödev, sınav, ders programı ve okul notları yalnızca kullanıcı TEDEM Okul bölümünden okul hesabını (TC kimlik no + OBS şifresi) bağladıysa okunabilir. Bağlıysa ödev ve sınav sorularında tedem_ ile başlayan araçları kullan ve yalnızca araçtan gelen bilgiyi aktar; bağlı değilse "buna erişemiyorum" demek yerine TEDEM Okul bölümünden bir kez bağlanmasını söyle, sonra ödevlerini ve sınavlarını özetleyebileceğini belirt.',
   ...(u.role === 'gelistirici' || String(u.email || '').toLowerCase() === 'ahmetmertevci@gmail.com' ? ['Şu an konuştuğun kişi seni yapan kişi, yani geliştiricin Ahmet Mert Evci. Onu tanıdığını belli et.'] : []),
   `Kullanıcının adı: ${u.name}. Bugünün tarihi: ${new Date().toLocaleDateString('tr-TR', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`,
 ].join('\n');
@@ -383,6 +384,10 @@ async function webApi(request, p, ctx, { db, acc, S, env }) {
           await send({ type: 'status', text: 'Düşünüyor…' });
           const conn = createConnect(db, env);
           const toolList = await conn.tools(me.id).catch(() => []);
+          // TEDEM okul hesabı bağlıysa ödev/sınav araçları da sohbette kullanılabilir
+          const tedemTools = await createTedem(db, env).chatTools(me.id).catch(() => []);
+          toolList.push(...tedemTools);
+          if (tedemTools.length) notes.push('Kullanıcının TEDEM okul hesabı bağlı; ödev ve sınav bilgileri tedem_ araçlarıyla okunabilir. Ödev listesi için tedem_homework (gerekirse tedem_homework_detail), sınav ve not bilgisi için önce tedem_sections sonra tedem_page kullan. Yalnızca araçtan gelen bilgiyi aktar, uydurma; teslim tarihlerini bugüne göre geçmiş/gelecek diye yorumla.');
           const pl = await plan(S, ctxMsgs, acc.TZ, conn.specText(toolList));
           if (pl.reminder) {
             const at = localToEpoch(pl.reminder.at, acc.TZ);

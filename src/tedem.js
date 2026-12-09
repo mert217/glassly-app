@@ -70,17 +70,23 @@ export function createTedem(db, env) {
     const t = await r.text();
     try { return JSON.parse(t); } catch { return null; }
   }
-  function navBase(html) {
-    const i = String(html || '').indexOf('window.obsNavData');
-    if (i < 0) return '';
-    const start = String(html).indexOf('{', i);
+  function navObject(html) {
+    const s = String(html || '');
+    const i = s.indexOf('window.obsNavData');
+    if (i < 0) return null;
+    const start = s.indexOf('{', i);
+    if (start < 0) return null;
     let depth = 0;
-    for (let k = start; k < html.length; k++) {
-      const ch = html[k];
+    for (let k = start; k < s.length; k++) {
+      const ch = s[k];
       if (ch === '{') depth++;
-      else if (ch === '}') { depth--; if (!depth) { try { const o = JSON.parse(html.slice(start, k + 1)); return String(o.base || '').replace(/^\/+|\/+$/g, ''); } catch { return ''; } } }
+      else if (ch === '}') { depth--; if (!depth) { try { return JSON.parse(s.slice(start, k + 1)); } catch { return null; } } }
     }
-    return '';
+    return null;
+  }
+  function navBase(html) {
+    const o = navObject(html);
+    return o ? String(o.base || '').replace(/^\/+|\/+$/g, '') : '';
   }
 
   async function login(uid, base, tc, pw) {
@@ -190,5 +196,87 @@ export function createTedem(db, env) {
     };
   }
 
-  return { login, logout: drop, status, homework, detail };
+  // ---------------------------------------------------------------- sohbet araçları (salt okuma)
+  // Sohbette "ödevlerimi özetle", "sınavlarım ne zaman" gibi sorular bu araçlarla yanıtlanır.
+  // Yalnızca okulun kendi alanındaki GET isteklerine izin verilir; yazma işlemi yapılmaz.
+  const OK_PATH = [/^\/obsapi\/[\w\-/]+$/, /^\/pages\/[\w\-/]+$/, /^\/require\/[\w\-/]+\.php$/];
+  const safePath = (p) => {
+    const s = String(p || '');
+    if (!s.startsWith('/') || s.includes('..') || s.includes('//') || s.length > 160) return false;
+    return OK_PATH.some((r) => r.test(s));
+  };
+
+  async function menu(uid) {
+    const r = await call(uid, '/require/menuLoader.php');
+    const o = navObject(await r.text());
+    if (!o) throw fail('Okul menüsü okunamadı.', 502);
+    // Menüdeki bölüm bağlantılarını düz bir liste hâlinde ver (sınavlar, ders programı, notlar…)
+    const items = [];
+    const seen = new Set();
+    const walk = (v, depth = 0) => {
+      if (!v || depth > 6 || items.length > 200) return;
+      if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+      if (typeof v !== 'object') return;
+      const link = v.url || v.link || v.href || v.path || v.page || '';
+      const name = v.name || v.title || v.text || v.label || '';
+      if (link && name && !seen.has(link)) { seen.add(link); items.push({ name: String(name).slice(0, 80), path: String(link).slice(0, 160) }); }
+      for (const k of Object.keys(v)) if (v[k] && typeof v[k] === 'object') walk(v[k], depth + 1);
+    };
+    walk(o);
+    return { base: String(o.base || ''), sections: items };
+  }
+
+  async function page(uid, path, query) {
+    if (!safePath(path)) throw fail('Bu adrese izin verilmiyor.', 400);
+    let qs = '';
+    if (query && typeof query === 'object') {
+      const p = new URLSearchParams();
+      for (const [k, v] of Object.entries(query).slice(0, 10)) {
+        if (!/^[\w.-]{1,30}$/.test(k)) continue;
+        p.set(k, String(v).slice(0, 120));
+      }
+      qs = p.toString() ? '?' + p.toString() : '';
+    }
+    const r = await call(uid, path + qs, { headers: { accept: 'application/json, text/html;q=0.9, */*;q=0.8' } });
+    if (r.status !== 200) throw fail('Okul sunucusu ' + r.status + ' döndürdü.', 502);
+    const text = (await r.text()).slice(0, 24000);
+    try { return JSON.parse(text); } catch { return { text }; }
+  }
+
+  // Bağlı değilse boş liste döner; sohbet planlayıcısına eklenir
+  async function chatTools(uid) {
+    const c = await get(uid);
+    if (!c) return [];
+    const T = [];
+    const add = (name, description, args, required, run) => T.push({ name, description, args, required, run, write: false });
+
+    add('tedem_homework',
+      'Öğrencinin TEDEM/OBS okul panelindeki ödev listesini getirir: ders, başlık, öğretmen, teslim tarihi ve durum. Ödevlerle ilgili her soruda (özet, yapılmayanlar, yaklaşanlar) önce bunu çağır.',
+      { ders: 'İsteğe bağlı ders süzgeci, ör. Matematik' }, [],
+      async ({ ders } = {}) => {
+        const all = await homework(uid);
+        const f = String(ders || '').toLocaleLowerCase('tr').trim();
+        const list = (f ? all.filter((h) => `${h.lesson} ${h.title}`.toLocaleLowerCase('tr').includes(f)) : all).slice(0, 60);
+        return { count: list.length, homework: list };
+      });
+
+    add('tedem_homework_detail',
+      'Bir ödevin ayrıntısını getirir: açıklama, konu, öğretmen yorumu ve ek dosyalar.',
+      { id: 'Ödev kimliği (tedem_homework sonucundaki id)' }, ['id'],
+      async ({ id }) => detail(uid, id));
+
+    add('tedem_sections',
+      'Okul panelindeki (OBS) bölümleri listeler: ödevler, sınavlar, ders programı, notlar gibi. Sınav ya da not bilgisi gerektiğinde önce bunu çağırıp doğru yolu bul.',
+      {}, [],
+      async () => menu(uid));
+
+    add('tedem_page',
+      'Okul panelindeki bir sayfayı okur (salt okuma). Yolu tedem_sections sonucundan al; ör. /obsapi/exam/getExamList. JSON dönerse olduğu gibi verilir.',
+      { path: 'OBS yolu, ör. /obsapi/exam/getExamList', query: 'İsteğe bağlı sorgu parametreleri (nesne)' }, ['path'],
+      async ({ path: p, query }) => page(uid, p, query));
+
+    return T;
+  }
+
+  return { login, logout: drop, status, homework, detail, chatTools };
 }

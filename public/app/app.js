@@ -179,6 +179,8 @@ const TASKS = [
   ['Çeviri yap', 'Doğal ve akıcı', 'Bir metni çevirmeni istiyorum. Metni ve hedef dili soracağın kısa bir mesajla başla.'],
   ['Kod yardımı', 'Hata bul, açıkla, düzelt', 'Kodumla ilgili yardım istiyorum. Kodu yapıştıracağım; hatayı bul, nedenini açıkla ve düzeltilmiş halini ver.'],
   ['Yemek önerisi', 'Evdeki malzemelerle', 'Evdeki malzemelerle ne pişirebilirim? Önce elimde ne olduğunu sor, sonra 3 kolay tarif öner.'],
+  ['Ödevlerim', 'Yapmadıklarımı özetle', 'Ödevlerimden yapmadıklarımı özetle: ders, teslim tarihi ve öncelik sırasıyla kısa bir liste ver.'],
+  ['Sınavlarım', 'Yaklaşan sınavlar', 'Yaklaşan sınavlarımı derslere göre gruplayıp tarihleriyle özetle.'],
 ];
 function renderEmpty() {
   const h = new Date().getHours();
