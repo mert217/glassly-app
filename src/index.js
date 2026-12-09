@@ -389,6 +389,8 @@ async function webApi(request, p, ctx, { db, acc, S, env }) {
           toolList.push(...tedemTools);
           if (tedemTools.length) notes.push('Kullanıcının TEDEM okul hesabı bağlı. Ödev listesi için tedem_homework (ayrıntı: tedem_homework_detail), sınav listesi için tedem_exams (ayrıntı: tedem_exam_detail) kullan. Notlar, ders programı gibi başka bir bölüm gerekirse tedem_sections ile menüyü listele, sonra tedem_page ile ilgili yolu oku. Yalnızca araçtan gelen bilgiyi aktar, uydurma; tarihleri bugüne göre geçmiş/gelecek diye yorumla; sınavları tarihe göre sırala.');
           const pl = await plan(S, ctxMsgs, acc.TZ, conn.specText(toolList));
+          // Okul verisi araçla geliyorsa internette arama yapılmasın (alakasız kaynaklar göstermesin)
+          if (pl.action && /^tedem_/.test(pl.action.tool)) pl.search = null;
           if (pl.reminder) {
             const at = localToEpoch(pl.reminder.at, acc.TZ);
             if (at && at > Date.now() - 60e3 && at < Date.now() + 400 * 864e5) {

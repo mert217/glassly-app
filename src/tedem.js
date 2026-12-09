@@ -168,10 +168,22 @@ export function createTedem(db, env) {
       lesson: String(h.lesson ?? h.lessonName ?? '').trim(),
       teacher: String(h.teaNameSurname ?? h.teacherName ?? '').trim(),
       due: dueOf(h.endDate ?? h.dueDate),
+      assigned: dueOf(h.startDate ?? h.beginDate ?? h.verilisTarihi ?? h.createdDate ?? h.created),
       status: String(h.statusName ?? h.status ?? '').trim(),
       files: num(h.attachFileCount) || 0,
     };
   }
+
+  const TZ = env.GLASSLY_TIMEZONE || 'Europe/Istanbul';
+  // Bu haftanın pazartesi 00:00 – gelecek pazartesi 00:00 aralığı (okulun saat dilimine göre)
+  function weekRange() {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+    const dow = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[p.weekday] || 1;
+    const today = Date.UTC(+p.year, +p.month - 1, +p.day);
+    const start = today - (dow - 1) * 864e5;
+    return { start, end: start + 7 * 864e5 };
+  }
+  const low = (s) => String(s || '').toLocaleLowerCase('tr');
 
   async function homework(uid) {
     const r = await call(uid, '/obsapi/homework/getHomeworkList');
@@ -347,13 +359,35 @@ export function createTedem(db, env) {
     const add = (name, description, args, required, run) => T.push({ name, description, args, required, run, write: false });
 
     add('tedem_homework',
-      'Öğrencinin TEDEM/OBS okul panelindeki ödev listesini getirir: ders, başlık, öğretmen, teslim tarihi ve durum. Ödevlerle ilgili her soruda (özet, yapılmayanlar, yaklaşanlar) önce bunu çağır.',
-      { ders: 'İsteğe bağlı ders süzgeci, ör. Matematik' }, [],
-      async ({ ders } = {}) => {
-        const all = await homework(uid);
-        const f = String(ders || '').toLocaleLowerCase('tr').trim();
-        const list = (f ? all.filter((h) => `${h.lesson} ${h.title}`.toLocaleLowerCase('tr').includes(f)) : all).slice(0, 60);
-        return { count: list.length, homework: list };
+      'Öğrencinin TEDEM/OBS okul panelindeki ödev listesini getirir: ders, başlık, öğretmen, veriliş ve teslim tarihi, durum. Ödevlerle ilgili her soruda (özet, yapılmayanlar, yaklaşanlar, öğretmen ya da hafta süzgeci) önce bunu çağır. Sayfa/tablo/soru sayısı gibi ayrıntılar veya toplam isteniyorsa detay="evet" ver; o zaman her ödevin açıklaması da gelir.',
+      { ders: 'İsteğe bağlı ders süzgeci, ör. Matematik', ogretmen: 'İsteğe bağlı öğretmen süzgeci, ör. Gizem', hafta: 'Yalnızca bu hafta verilenler için "bu"', detay: 'Açıklama ve konular da gelsin mi: "evet"' }, [],
+      async ({ ders, ogretmen, hafta, detay } = {}) => {
+        let list = await homework(uid);
+        if (ders) list = list.filter((h) => low(`${h.lesson} ${h.title}`).includes(low(ders).trim()));
+        if (ogretmen) list = list.filter((h) => low(h.teacher).includes(low(ogretmen).trim()));
+        if (/^(bu|this|bu hafta)/i.test(String(hafta || '').trim())) {
+          const { start, end } = weekRange();
+          list = list.filter((h) => {
+            const t = Date.parse(h.assigned || h.due || '');
+            return Number.isFinite(t) && t >= start && t < end;
+          });
+        }
+        const items = list.slice(0, 40);
+        const wantDetail = /^(evet|true|1|var|olsun|isterim)$/i.test(String(detay || '').trim());
+        if (!wantDetail) return { count: items.length, homework: items };
+
+        const out = [];
+        for (let i = 0; i < items.length && i < 15; i += 4) {
+          const chunk = items.slice(i, i + 4);
+          const got = await Promise.all(chunk.map(async (h) => {
+            try {
+              const d = await detail(uid, h.id);
+              return { ...h, topic: d.topic, description: d.description, teacherComment: d.teacherComment };
+            } catch { return h; }
+          }));
+          out.push(...got);
+        }
+        return { count: out.length, homework: out };
       });
 
     add('tedem_homework_detail',
@@ -363,11 +397,12 @@ export function createTedem(db, env) {
 
     add('tedem_exams',
       'Öğrencinin yaklaşan sınavlarını tarih, ders, öğretmen, saat, süre ve konu bilgisiyle getirir. Sınavlarla ilgili her soruda önce bunu çağır; okulun sınav sayfasını kendisi bulur.',
-      { ders: 'İsteğe bağlı ders süzgeci, ör. Matematik' }, [],
-      async ({ ders } = {}) => {
+      { ders: 'İsteğe bağlı ders süzgeci, ör. Matematik', ogretmen: 'İsteğe bağlı öğretmen süzgeci, ör. Gizem' }, [],
+      async ({ ders, ogretmen } = {}) => {
         const r = await exams(uid);
-        const f = String(ders || '').toLocaleLowerCase('tr').trim();
-        const list = f ? r.exams.filter((x) => `${x.lesson} ${x.title}`.toLocaleLowerCase('tr').includes(f)) : r.exams;
+        let list = r.exams;
+        if (ders) list = list.filter((x) => low(`${x.lesson} ${x.title}`).includes(low(ders).trim()));
+        if (ogretmen) list = list.filter((x) => low(x.teacher).includes(low(ogretmen).trim()));
         const now = Date.now();
         return {
           count: list.length,
