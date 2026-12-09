@@ -1,0 +1,108 @@
+// TEDEM sohbet araçları: sahte bir OBS sunucusuna karşı uçtan uca deneme.
+// Ağa çıkılmaz; global fetch taklit edilir.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createTedem } from '../src/tedem.js';
+
+const HOMEWORK = [
+  { id: '101', title: 'Türev alma alıştırmaları', lesson: 'Matematik', teaNameSurname: 'Gözde Haramankaya', endDate: '10.12.2026 23:59', statusName: 'Devam ediyor' },
+  { id: '102', title: 'Paragraf testi', lesson: 'Türkçe', teaNameSurname: 'Ali Veli', endDate: '05.12.2026 23:59', statusName: 'Teslim edildi' },
+];
+const EXAMS = [{ examName: 'Matematik 2. Yazılı', lessonName: 'Matematik', examDate: '18.12.2026 09:30' }];
+
+function resp(body, { status = 200, type = 'application/json', cookies = [] } = {}) {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  return {
+    ok: status >= 200 && status < 300, status,
+    headers: {
+      get: (k) => (String(k).toLowerCase() === 'set-cookie' ? (cookies.join(', ') || null) : String(k).toLowerCase() === 'content-type' ? type : null),
+      getSetCookie: () => cookies,
+    },
+    text: async () => text,
+    json: async () => JSON.parse(text),
+  };
+}
+
+function installFakeOBS() {
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = new URL(String(url));
+    const p = u.pathname;
+    calls.push({ path: p, method: init.method || 'GET', query: u.search });
+    if (p === '/require/class/login.php') return resp({ success: true }, { cookies: ['OBSID=abc; path=/'] });
+    if (!/OBSID=abc/.test(init.headers?.cookie || '')) return resp({ error: 'oturum yok' }, { status: 401 });
+    if (p === '/require/menuLoader.php') {
+      return resp('<script>window.obsNavData = {"base":"pages/student","menu":[{"name":"Ödevler","url":"/obsapi/homework/getHomeworkList"},{"name":"Sınavlar","url":"/obsapi/exam/getExamList"},{"name":"Ders Programı","url":"/obsapi/schedule/getWeekly"}]};</script>', { type: 'text/html' });
+    }
+    if (p === '/obsapi/homework/getHomeworkList') return resp(HOMEWORK);
+    if (p === '/obsapi/homework/getHomeworkDetail') return resp({ data: { description: 'Sayfa 42, sorular 1-10', teacherComment: 'Özenli yap', konuAd: 'Türev', attachFiles: [{ fileName: 'test.pdf', fileId: '9' }] } });
+    if (p === '/obsapi/exam/getExamList') return resp({ data: EXAMS });
+    return resp({ error: 'yok' }, { status: 404 });
+  };
+  return calls;
+}
+
+function fakeDB() {
+  const conn = new Map();
+  return {
+    async one(q, ...a) {
+      if (/FROM connections/.test(q)) {
+        const kind = /'tedem'/.test(q) ? 'tedem' : a[1];
+        const v = conn.get(a[0] + '|' + kind);
+        return v ? { data: v } : null;
+      }
+      return null;
+    },
+    async all() { return []; },
+    async run(q, ...a) {
+      if (/INSERT INTO connections/.test(q)) {
+        const kind = /'tedem'/.test(q) ? 'tedem' : a[1];
+        const data = /'tedem'/.test(q) ? a[1] : a[2];
+        conn.set(a[0] + '|' + kind, data);
+      }
+      if (/DELETE FROM connections/.test(q)) conn.delete(a[0] + '|' + a[1]);
+      return { meta: { changes: 1 } };
+    },
+    async batch() { return []; },
+    async setting() { return null; },
+    async setSetting() {},
+  };
+}
+
+test('TEDEM ödev ve sınav bilgisini sohbete taşır', async (t) => {
+  const calls = installFakeOBS();
+  t.after(() => { delete globalThis.fetch; });
+
+  const db = fakeDB();
+  const tedem = createTedem(db, { GLASSLY_SECRET_KEY: 'test-anahtar' });
+
+  assert.equal((await tedem.chatTools('u1')).length, 0, 'bağlı değilken araç olmamalı');
+
+  await tedem.login('u1', 'obs.example.com', '12345', 'sifre');
+  const T = await tedem.chatTools('u1');
+  const byName = Object.fromEntries(T.map((x) => [x.name, x]));
+  assert.deepEqual(Object.keys(byName).sort(), ['tedem_homework', 'tedem_homework_detail', 'tedem_page', 'tedem_sections']);
+  assert.equal(T.every((x) => x.write === false), true, 'hepsi salt okuma olmalı');
+
+  const hw = await byName.tedem_homework.run({});
+  assert.equal(hw.count, 2);
+  assert.equal(hw.homework[0].lesson, 'Matematik');
+  assert.match(hw.homework[0].due, /^\d{4}-\d{2}-\d{2}T/);
+
+  const filtered = await byName.tedem_homework.run({ ders: 'türkçe' });
+  assert.equal(filtered.count, 1);
+
+  const d = await byName.tedem_homework_detail.run({ id: '101' });
+  assert.equal(d.topic, 'Türev');
+  assert.equal(d.files[0].name, 'test.pdf');
+
+  const sec = await byName.tedem_sections.run({});
+  assert.equal(sec.sections.find((s) => s.name === 'Sınavlar').path, '/obsapi/exam/getExamList');
+
+  const exams = await byName.tedem_page.run({ path: '/obsapi/exam/getExamList', query: { donem: '1' } });
+  assert.equal(exams.data[0].examName, 'Matematik 2. Yazılı');
+  assert.equal(calls.at(-1).query, '?donem=1');
+
+  await assert.rejects(() => byName.tedem_page.run({ path: 'https://baska-site.com/x' }));
+  await assert.rejects(() => byName.tedem_page.run({ path: '/obsapi/../../../etc/passwd' }));
+});

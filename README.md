@@ -78,3 +78,18 @@ Ayarlar → Bağlantılar bölümünden Google (Gmail gönderme, Drive) ve GitHu
 - Secret: `GLASSLY_GOOGLE_CLIENT_SECRET` (Google Cloud'daki Web istemcisinin gizli anahtarı). Opsiyonel: `GLASSLY_SECRET_KEY`, `GLASSLY_GITHUB_CLIENT_ID`.
 - Google Cloud Web istemcisinde yetkili yönlendirme adresi: `https://ai.glassly.biz/connect/google/callback`
 - Kapsamlar: `gmail.send` ve `drive.file`
+
+## TEDEM Okul (OBS) — sohbette ödev ve sınavlar
+
+Öğrenci, uygulamadaki **TEDEM Okul** düğmesinden okul hesabını (TC kimlik no + OBS şifresi) bir kez bağlar. Bağlantı `connections` tablosunda AES-GCM ile şifreli saklanır; oturum düşerse bir kez kendiliğinden yeniden giriş yapılır.
+
+Bağlıyken sohbet, okul panelini salt okuma araçlarıyla kullanır:
+
+| Araç | Ne yapar |
+| --- | --- |
+| `tedem_homework` | Ödev listesi (ders, başlık, öğretmen, teslim tarihi, durum); isteğe bağlı ders süzgeci |
+| `tedem_homework_detail` | Bir ödevin açıklaması, konusu, öğretmen yorumu ve ek dosyaları |
+| `tedem_sections` | OBS menüsündeki bölümleri listeler (sınavlar, ders programı, notlar…) |
+| `tedem_page` | Menüden gelen bir OBS yolunu okur; yalnızca `/obsapi/`, `/pages/` ve `/require/*.php` yollarına GET izni var |
+
+Böylece "ödevlerimden yapmadıklarımı özetle", "yaklaşan sınavlarım ne zaman" gibi sorular doğrudan yanıtlanır; veri uydurulmaz. Hesap bağlı değilse asistan bunu söyleyip TEDEM Okul bölümünden bağlanmasını ister.
