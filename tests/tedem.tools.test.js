@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { createTedem } from '../src/tedem.js';
 
 const HOMEWORK = [
-  { id: '101', title: 'Türev alma alıştırmaları', lesson: 'Matematik', teaNameSurname: 'Gözde Haramankaya', endDate: '10.12.2026 23:59', statusName: 'Devam ediyor' },
-  { id: '102', title: 'Paragraf testi', lesson: 'Türkçe', teaNameSurname: 'Ali Veli', endDate: '05.12.2026 23:59', statusName: 'Teslim edildi' },
+  { id: '101', title: 'Türev alma alıştırmaları', lesson: 'Matematik', teaNameSurname: 'Gizem Yiğit', startDate: '08.12.2026', endDate: '10.12.2026 23:59', statusName: 'Devam ediyor' },
+  { id: '102', title: 'Paragraf testi', lesson: 'Türkçe', teaNameSurname: 'Ali Veli', startDate: '01.12.2026', endDate: '05.12.2026 23:59', statusName: 'Teslim edildi' },
 ];
 // Sınav listesi ilk aday yolda değil: keşif sırasının çalıştığını gösterir
 const EXAMS = [
@@ -39,7 +39,11 @@ function installFakeOBS() {
       return resp('<script>window.obsNavData = {"base":"pages/student","menu":[{"name":"Ödevler","url":"/obsapi/homework/getHomeworkList"},{"name":"Sınavlar","url":"/obsapi/exam/getExamList"},{"name":"Ders Programı","url":"/obsapi/schedule/getWeekly"}]};</script>', { type: 'text/html' });
     }
     if (p === '/obsapi/homework/getHomeworkList') return resp(HOMEWORK);
-    if (p === '/obsapi/homework/getHomeworkDetail') return resp({ data: { description: 'Sayfa 42, sorular 1-10', teacherComment: 'Özenli yap', konuAd: 'Türev', attachFiles: [{ fileName: 'test.pdf', fileId: '9' }] } });
+    if (p === '/obsapi/homework/getHomeworkDetail') {
+      const id = u.searchParams.get('id');
+      const desc = id === '101' ? 'Kitap sayfa 42-45 arası sorular' : 'Sayfa 10, paragraf testi';
+      return resp({ data: { description: desc, teacherComment: 'Özenli yap', konuAd: 'Türev', attachFiles: [{ fileName: 'test.pdf', fileId: '9' }] } });
+    }
     if (p === '/obsapi/exam/getExamProgram') return resp({ data: EXAMS });          // gerçek uç
     if (p === '/obsapi/exam/getExamDetail') return resp({ data: { examName: 'Matematik Yazılı Sınavı', lessonName: 'Matematik', description: 'Türev ve limit', attachFiles: [{ fileName: 'konular.pdf', fileId: '3' }] } });
     if (p === '/obsapi/schedule/getWeekly') return resp({ data: [{ day: 'Pazartesi', lesson: 'Matematik' }] });
@@ -96,6 +100,12 @@ test('TEDEM ödev, sınav ve menü bilgisini sohbete taşır', async (t) => {
   assert.equal(hw.homework[0].lesson, 'Matematik');
   assert.match(hw.homework[0].due, /^\d{4}-\d{2}-\d{2}T/);
   assert.equal((await byName.tedem_homework.run({ ders: 'türkçe' })).count, 1);
+  assert.equal((await byName.tedem_homework.run({ ogretmen: 'gizem' })).count, 1, 'öğretmen süzgeci');
+  assert.equal((await byName.tedem_homework.run({ hafta: 'bu' })).count, 1, 'bu hafta süzgeci');
+  const withDesc = await byName.tedem_homework.run({ ogretmen: 'gizem', hafta: 'bu', detay: 'evet' });
+  assert.equal(withDesc.homework[0].id, '101');
+  assert.match(withDesc.homework[0].description, /sayfa 42-45/i, 'ayrıntı açıklaması gelmeli');
+  assert.equal(withDesc.homework[0].topic, 'Türev');
 
   const d = await byName.tedem_homework_detail.run({ id: '101' });
   assert.equal(d.topic, 'Türev');
