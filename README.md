@@ -93,3 +93,8 @@ Bağlıyken sohbet, okul panelini salt okuma araçlarıyla kullanır:
 | `tedem_page` | Menüden gelen bir OBS yolunu okur; yalnızca `/obsapi/`, `/pages/` ve `/require/*.php` yollarına GET izni var |
 
 Böylece "ödevlerimden yapmadıklarımı özetle", "yaklaşan sınavlarım ne zaman" gibi sorular doğrudan yanıtlanır; veri uydurulmaz. Hesap bağlı değilse asistan bunu söyleyip TEDEM Okul bölümünden bağlanmasını ister.
+
+## Cloudflare derleme komutları
+
+- Üretim (main): `npx wrangler deploy`
+- Dal önizlemesi: `npx wrangler versions upload` — `npx wrangler preview` kullanılmaz; o komut özel beta ve derleme ortamında anında düşer.
