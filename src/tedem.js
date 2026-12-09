@@ -196,6 +196,102 @@ export function createTedem(db, env) {
     };
   }
 
+  // ---------------------------------------------------------------- sınavlar
+  // OBS'nin sınav ucu okula göre değişebiliyor: menüde "Sınav" bağlantısı varsa o,
+  // yoksa bilinen aday yollar sırayla denenir ve çalışan yol bağlantıda saklanır.
+  const EXAM_PATHS = [
+    '/obsapi/exam/getExamList', '/obsapi/exam/getStudentExamList', '/obsapi/exam/getExamListByStudent',
+    '/obsapi/sinav/getSinavList', '/obsapi/exam/getExamProgram', '/obsapi/examResult/getExamList',
+    '/obsapi/exam/getExamCalendar', '/obsapi/student/getExamList',
+  ];
+  const EXAM_DETAIL_PATHS = [
+    '/obsapi/exam/getExamDetail', '/obsapi/exam/getExamQuestions', '/obsapi/exam/getExamInformation',
+    '/obsapi/exam/getExamDescription', '/obsapi/sinav/getSinavDetay',
+  ];
+  const pick = (o, keys) => {
+    for (const k of keys) { const v = o?.[k]; if (v !== undefined && v !== null && String(v).trim() !== '') return v; }
+    return '';
+  };
+  function normExam(e) {
+    const date = String(pick(e, ['examDate', 'sinavTarihi', 'examDateTime', 'startDate', 'date']) || '').trim();
+    const time = String(pick(e, ['examTime', 'saat', 'startTime', 'examHour']) || '').trim();
+    return {
+      id: String(pick(e, ['id', 'examId', 'sinavId', 'examID']) || ''),
+      title: String(pick(e, ['examName', 'sinavAdi', 'title', 'name', 'examTypeName']) || '').trim() || 'Sınav',
+      lesson: String(pick(e, ['lessonName', 'dersAdi', 'lesson', 'ders', 'branchName']) || '').trim(),
+      teacher: String(pick(e, ['teacherName', 'teaNameSurname', 'ogretmenAdSoyad', 'teacher']) || '').trim(),
+      at: dueOf(date) || (time ? dueOf(date + ' ' + time) : null),
+      date, time,
+      duration: String(pick(e, ['duration', 'sure', 'examDuration']) || '').trim(),
+      room: String(pick(e, ['classroom', 'sinif', 'salon', 'place', 'examPlace']) || '').trim(),
+      type: String(pick(e, ['examType', 'sinavTuru', 'type']) || '').trim(),
+      topics: String(pick(e, ['subjects', 'konular', 'topic', 'konuAd', 'description', 'aciklama']) || '').trim().slice(0, 1200),
+    };
+  }
+
+  async function exams(uid) {
+    const c = await readConn(uid);
+    const fetchList = async (p) => {
+      if (!safePath(p)) return null;
+      try {
+        const r = await call(uid, p);
+        if (r.status !== 200) return null;
+        const j = await jsonOf(r);
+        const list = Array.isArray(j) ? j : (j && (j.data || j.exams || j.list || j.sinavlar)) || null;
+        if (!Array.isArray(list) || !list.length) return null;
+        const items = list.map(normExam).filter((x) => x.title !== 'Sınav' || x.lesson || x.at);
+        if (!items.length) return null;
+        items.sort((a, b) => String(a.at || '').localeCompare(String(b.at || '')));
+        return { source: p, count: items.length, exams: items.slice(0, 80) };
+      } catch { return null; }
+    };
+
+    // Daha önce çalışan yol varsa doğrudan onu kullan
+    if (c.examPath) {
+      const hit = await fetchList(c.examPath);
+      if (hit) return hit;
+      c.examPath = '';
+    }
+
+    const paths = [];
+    const addPath = (p) => { if (p && !paths.includes(p)) paths.push(p); };
+    try {
+      const m = await menu(uid);
+      for (const s of m.sections) if (/s[ıi]nav|exam/i.test(`${s.name} ${s.path}`)) addPath(s.path);
+    } catch { /* menü okunamadı, adaylarla devam */ }
+    EXAM_PATHS.forEach(addPath);
+
+    for (const p of paths) {
+      const hit = await fetchList(p);
+      if (!hit) continue;
+      if (c.examPath !== p) { c.examPath = p; await set(uid, c).catch(() => {}); }
+      return hit;
+    }
+    throw fail('Okul panelinde sınav listesi bulunamadı. Menüde "Sınavlar" bölümü yoksa okulun OBS sürümü farklı olabilir.', 404);
+  }
+
+  async function examDetail(uid, id) {
+    if (!/^[\w-]{1,24}$/.test(String(id))) throw fail('Geçersiz sınav.');
+    for (const p of EXAM_DETAIL_PATHS) {
+      try {
+        const r = await call(uid, `${p}?id=${encodeURIComponent(id)}`);
+        if (r.status !== 200) continue;
+        const j = await jsonOf(r);
+        if (!j || j.error) continue;
+        const d = j.data || j;
+        const files = (Array.isArray(d.attachFiles) ? d.attachFiles : []).map((f) => ({ name: String(f.fileName || 'Dosya'), id: String(f.fileId || '') }));
+        return {
+          id: String(id),
+          ...normExam(d),
+          description: String(pick(d, ['description', 'aciklama', 'examDescription']) || '').trim().slice(0, 4000),
+          teacherComment: String(pick(d, ['teacherComment', 'ogretmenYorumu', 'note']) || '').trim().slice(0, 1000),
+          files,
+        };
+      } catch { /* sıradaki yol */ }
+    }
+    return { id: String(id), note: 'Bu sınav için ayrı bir ayrıntı sayfası yok; listedeki tarih, ders ve öğretmen bilgisi kullanılabilir.' };
+  }
+
   // ---------------------------------------------------------------- sohbet araçları (salt okuma)
   // Sohbette "ödevlerimi özetle", "sınavlarım ne zaman" gibi sorular bu araçlarla yanıtlanır.
   // Yalnızca okulun kendi alanındaki GET isteklerine izin verilir; yazma işlemi yapılmaz.
@@ -265,6 +361,26 @@ export function createTedem(db, env) {
       { id: 'Ödev kimliği (tedem_homework sonucundaki id)' }, ['id'],
       async ({ id }) => detail(uid, id));
 
+    add('tedem_exams',
+      'Öğrencinin yaklaşan sınavlarını tarih, ders, öğretmen, saat, süre ve konu bilgisiyle getirir. Sınavlarla ilgili her soruda önce bunu çağır; okulun sınav sayfasını kendisi bulur.',
+      { ders: 'İsteğe bağlı ders süzgeci, ör. Matematik' }, [],
+      async ({ ders } = {}) => {
+        const r = await exams(uid);
+        const f = String(ders || '').toLocaleLowerCase('tr').trim();
+        const list = f ? r.exams.filter((x) => `${x.lesson} ${x.title}`.toLocaleLowerCase('tr').includes(f)) : r.exams;
+        const now = Date.now();
+        return {
+          count: list.length,
+          upcoming: list.filter((x) => !x.at || new Date(x.at).getTime() >= now).length,
+          exams: list,
+        };
+      });
+
+    add('tedem_exam_detail',
+      'Bir sınavın ayrıntısını getirir: konular, açıklama, öğretmen notu ve ek dosyalar.',
+      { id: 'Sınav kimliği (tedem_exams sonucundaki id)' }, ['id'],
+      async ({ id }) => examDetail(uid, id));
+
     add('tedem_sections',
       'Okul panelindeki (OBS) bölümleri listeler: ödevler, sınavlar, ders programı, notlar gibi. Sınav ya da not bilgisi gerektiğinde önce bunu çağırıp doğru yolu bul.',
       {}, [],
@@ -278,5 +394,5 @@ export function createTedem(db, env) {
     return T;
   }
 
-  return { login, logout: drop, status, homework, detail, chatTools };
+  return { login, logout: drop, status, homework, detail, exams, examDetail, chatTools };
 }

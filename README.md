@@ -89,6 +89,8 @@ Bağlıyken sohbet, okul panelini salt okuma araçlarıyla kullanır:
 | --- | --- |
 | `tedem_homework` | Ödev listesi (ders, başlık, öğretmen, teslim tarihi, durum); isteğe bağlı ders süzgeci |
 | `tedem_homework_detail` | Bir ödevin açıklaması, konusu, öğretmen yorumu ve ek dosyaları |
+| `tedem_exams` | Yaklaşan sınavlar: tarih, ders, öğretmen, saat, süre, konu; ders süzgeci |
+| `tedem_exam_detail` | Bir sınavın konuları, açıklaması, öğretmen notu ve ek dosyaları |
 | `tedem_sections` | OBS menüsündeki bölümleri listeler (sınavlar, ders programı, notlar…) |
 | `tedem_page` | Menüden gelen bir OBS yolunu okur; yalnızca `/obsapi/`, `/pages/` ve `/require/*.php` yollarına GET izni var |
 
