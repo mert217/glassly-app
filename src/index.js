@@ -162,7 +162,7 @@ const MT_NAMES = { de: 'german', es: 'spanish', fr: 'french', it: 'italian', pt:
 const MT_LANGS = new Set(['de', 'es', 'fr', 'it', 'pt', 'ru', 'uk', 'pl', 'nl', 'sv', 'cs', 'ro', 'hu', 'el', 'az', 'ar', 'fa', 'he', 'hi', 'bn', 'id', 'ms', 'vi', 'th', 'ja', 'ko', 'zh']);
 async function webApi(request, p, ctx, { db, acc, S, env }) {
   if (p === '/api/config') {
-    return json(200, { googleClientId: env.GLASSLY_GOOGLE_WEB_CLIENT_ID || '', registration: await acc.registrationOpen(), dailyMessages: (await acc.loadDaily()) || null, downloads: DOWNLOADS, repo: `https://github.com/${REPO}` });
+    return json(200, { googleClientId: env.GLASSLY_GOOGLE_WEB_CLIENT_ID || '', googleRedirect: env.GLASSLY_GOOGLE_REDIRECT === '1', registration: await acc.registrationOpen(), dailyMessages: (await acc.loadDaily()) || null, downloads: DOWNLOADS, repo: `https://github.com/${REPO}` });
   }
   if (p === '/api/geo') {
     const country = String(request.cf?.country || request.headers.get('cf-ipcountry') || '').toUpperCase();

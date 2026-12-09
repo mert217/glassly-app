@@ -3,7 +3,9 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const KEY = 'glassly.token';
-const learnCode = new URLSearchParams(location.search).get('learn') || '';
+const qs0 = new URLSearchParams(location.search);
+// Google yönlendirmeli girişten (?gx=) dönüldüğünde "learn" kodu adres yerine saklandığı yerden gelir
+const learnCode = qs0.get('learn') || (qs0.has('gx') ? (() => { try { return localStorage.getItem('glassly.learn') || ''; } catch { return ''; } })() : '');
 
 const state = { token: '', user: null, usage: null, config: {}, chats: [], chatId: null, messages: [], busy: false, abort: null, mode: 'login', files: [], reminders: [] };
 
@@ -77,10 +79,18 @@ function initGoogle() {
     $('#gWrap').hidden = false; $('#gBtn').hidden = true; $('#gNative').hidden = false;
     return;
   }
+  // Açılır pencere (popup), telefonda "ana ekrana eklenen" uygulamada ve uygulama içi sekmelerde sonucu geri
+  // veremeyip beyaz ekranda kalır. Bu yüzden mobil/bağımsız modda pencere kullanmayan yöntemler seçilir.
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  const mobile = standalone || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const redirect = mobile && state.config.googleRedirect === true;
+  if (redirect) prepareGoogleRedirect();
   const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
   s.onload = () => {
     google.accounts.id.initialize({
-      client_id: id, ux_mode: 'popup', auto_select: false, cancel_on_tap_outside: true,
+      client_id: id, auto_select: false, cancel_on_tap_outside: true,
+      // Tam sayfa yönlendirme (Google Cloud'da yönlendirme adresi kayıtlıysa), yoksa Chrome'un kendi hesap seçicisi
+      ...(redirect ? { ux_mode: 'redirect', login_uri: location.origin + '/auth/google/redirect' } : { ux_mode: 'popup', use_fedcm_for_button: true, use_fedcm_for_prompt: true }),
       callback: async ({ credential }) => {
         try { signedIn(await api('POST', '/auth/google', { id_token: credential }), $('#aRemember').checked); }
         catch (err) { $('#authErr').textContent = err.message; }
@@ -90,6 +100,29 @@ function initGoogle() {
     $('#gWrap').hidden = false;
   };
   document.head.append(s);
+}
+
+// Yönlendirmeli girişte doğrulayıcı bu tarayıcıda kalır, yalnızca özeti çerezle sunucuya gider
+async function prepareGoogleRedirect() {
+  const verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
+  const ch = b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  try { localStorage.setItem('glassly.verifier', verifier); if (/^[A-F0-9]{12}$/.test(learnCode)) localStorage.setItem('glassly.learn', learnCode); } catch {}
+  document.cookie = `glassly_ch=${ch}; Max-Age=1800; Path=/auth/google/redirect; Secure; SameSite=None`;
+}
+// Google yönlendirmesinden dönüş: /app/?gx=KOD (başarılı) ya da ?giris_hata=... (hata)
+async function finishRedirectLogin() {
+  const q = new URLSearchParams(location.search);
+  const code = q.get('gx'); const bad = q.get('giris_hata');
+  if (!code && !bad) return false;
+  const clean = /^[A-F0-9]{12}$/.test(learnCode) ? `/app/?learn=${learnCode}` : '/app/';
+  history.replaceState(null, '', clean);
+  if (bad) { $('#auth').hidden = false; setMode('login'); $('#authErr').textContent = bad.slice(0, 200); return false; }
+  let verifier = ''; try { verifier = localStorage.getItem('glassly.verifier') || ''; } catch {}
+  try {
+    const j = await api('POST', '/auth/exchange', { code, verifier });
+    try { localStorage.removeItem('glassly.verifier'); localStorage.removeItem('glassly.learn'); } catch {}
+    signedIn(j, true); return true;
+  } catch (e) { $('#auth').hidden = false; setMode('login'); $('#authErr').textContent = e.message; return false; }
 }
 
 $('#gNative').addEventListener('click', async () => {
@@ -880,6 +913,7 @@ $('#devReg').addEventListener('change', async (e) => {
   state.token = loadToken();
   initAppBridge();
   syncSend();
+  if (await finishRedirectLogin()) return;
   if (state.token) showApp();
   else {
     $('#auth').hidden = false;

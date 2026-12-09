@@ -144,9 +144,60 @@ export function createAccounts(db, env) {
     ]);
   }
 
+  // Google kimlik belirtecini doğrular, hesabı açar/bağlar ve oturum döndürür
+  async function googleLogin(idToken) {
+    let info;
+    try {
+      const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken || ''), { signal: AbortSignal.timeout(10000) });
+      info = await r.json(); if (!r.ok) throw new Error('geçersiz');
+    } catch { return { fail: true, status: 401, message: 'Google girişi doğrulanamadı. Tekrar dene.' }; }
+    if (GOOGLE_IDS.size && !GOOGLE_IDS.has(info.aud)) return { fail: true, status: 401, message: 'Bu Google istemcisi bu sunucuda tanımlı değil.' };
+    if (String(info.email_verified) !== 'true' || !info.email) return { fail: true, status: 401, message: 'Google hesabının e-postası doğrulanmamış.' };
+    const email = normEmail(info.email);
+    let u = await db.one('SELECT * FROM users WHERE email = ?', email);
+    if (!u) {
+      if (!(await registrationOpen())) return { fail: true, status: 403, message: 'Yeni kayıt şu an kapalı.' };
+      u = { id: crypto.randomUUID(), name: cleanName(info.name) || email.split('@')[0], email, hash: '', provider: 'google', created: Date.now() };
+      await db.run('INSERT INTO users (id, email, name, hash, provider, created) VALUES (?, ?, ?, ?, ?, ?)', u.id, u.email, u.name, '', 'google', u.created);
+    } else if (!u.provider.includes('google')) {
+      // Bu e-postanın gerçek sahibi Google ile doğrulandı. Hesap daha önce başkası tarafından şifreyle
+      // açılmış olabileceği için o şifre ve açık oturumlar geçersiz kılınır (geliştirici hesabı hariç).
+      if (u.dev_seed) u.provider = 'sifre+google';
+      else { u.provider = 'google'; u.hash = ''; await db.run('DELETE FROM sessions WHERE uid = ?', u.id); }
+      await db.run('UPDATE users SET provider = ?, hash = ? WHERE id = ?', u.provider, u.hash, u.id);
+    }
+    return { s: await newSession(u) };
+  }
+  // Belirteci doğrudan vermek yerine 5 dakikalık tek kullanımlık kod üretir (/auth/exchange ile alınır)
+  async function makeCode(token, challenge) {
+    const ch = String(challenge).slice(0, 100);
+    const code = b64url(crypto.getRandomValues(new Uint8Array(24)));
+    await db.batch([['DELETE FROM codes WHERE exp < ?', Date.now()], ['INSERT INTO codes (c, token, ch, exp) VALUES (?, ?, ?, ?)', code, token, ch, Date.now() + 5 * 60e3]]);
+    return code;
+  }
+  const cookieOf = (request, name) => (request.headers.get('cookie') || '').split(/;\s*/).map((c) => c.split(/=(.*)/s)).find((c) => c[0] === name)?.[1] || '';
+  // Google'ın tam sayfa yönlendirmeli girişi (açılır pencere yok): Google credential'ı form olarak POST eder.
+  // Doğrulayıcının özeti (glassly_ch çerezi) istemciden gelir; kullanıcı /app/?gx=KOD adresine döner.
+  async function googleRedirect(request, ip) {
+    const back = (q) => new Response(null, { status: 303, headers: { location: '/app/?' + q, 'cache-control': 'no-store', 'set-cookie': 'glassly_ch=; Max-Age=0; Path=/auth/google/redirect; Secure; SameSite=None' } });
+    const bad = (m) => back('giris_hata=' + encodeURIComponent(m));
+    if (authHits.hit(ip)) return bad('Çok fazla deneme yaptın. Bir dakika bekleyip tekrar dene.');
+    const t = await request.text();
+    if (t.length > 20000) return bad('Giriş yapılamadı.');
+    const f = new URLSearchParams(t);
+    const csrf = f.get('g_csrf_token') || '';
+    if (!csrf || csrf !== cookieOf(request, 'g_csrf_token')) return bad('Giriş doğrulanamadı. Tekrar dene.');
+    const ch = cookieOf(request, 'glassly_ch');
+    if (!/^[\w-]{40,60}$/.test(ch)) return bad('Giriş süresi doldu. Tekrar dene.');
+    const g = await googleLogin(f.get('credential'));
+    if (g.fail) return bad(g.message);
+    return back('gx=' + await makeCode(g.s.token, ch));
+  }
+
   // ------------------------------------------------------------ /auth/...
   async function auth(request, p, ip, { json, fail, readJSON }) {
     const route = p.replace(/^\/(v1\/)?auth/, '');
+    if (request.method === 'POST' && route === '/google/redirect') return googleRedirect(request, ip);
     const b = request.method === 'GET' ? {} : await readJSON(request);
     await seed();
     if ((['/register', '/login', '/google', '/password'].includes(route) || route === '/exchange' || (route === '/me' && request.method === 'DELETE')) && authHits.hit(ip)) {
@@ -171,35 +222,11 @@ export function createAccounts(db, env) {
       return json(200, await newSession(u));
     }
     if (request.method === 'POST' && route === '/google') {
-      let info;
-      try {
-        const r = await fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(b.id_token || b.credential || ''), { signal: AbortSignal.timeout(10000) });
-        info = await r.json(); if (!r.ok) throw new Error('geçersiz');
-      } catch { return fail(401, 'Google girişi doğrulanamadı. Tekrar dene.', 'auth'); }
-      if (GOOGLE_IDS.size && !GOOGLE_IDS.has(info.aud)) return fail(401, 'Bu Google istemcisi bu sunucuda tanımlı değil.', 'auth');
-      if (String(info.email_verified) !== 'true' || !info.email) return fail(401, 'Google hesabının e-postası doğrulanmamış.', 'auth');
-      const email = normEmail(info.email);
-      let u = await db.one('SELECT * FROM users WHERE email = ?', email);
-      if (!u) {
-        if (!(await registrationOpen())) return fail(403, 'Yeni kayıt şu an kapalı.', 'auth');
-        u = { id: crypto.randomUUID(), name: cleanName(info.name) || email.split('@')[0], email, hash: '', provider: 'google', created: Date.now() };
-        await db.run('INSERT INTO users (id, email, name, hash, provider, created) VALUES (?, ?, ?, ?, ?, ?)', u.id, u.email, u.name, '', 'google', u.created);
-      } else if (!u.provider.includes('google')) {
-        // Bu e-postanın gerçek sahibi Google ile doğrulandı. Hesap daha önce başkası tarafından şifreyle
-        // açılmış olabileceği için o şifre ve açık oturumlar geçersiz kılınır (geliştirici hesabı hariç).
-        if (u.dev_seed) u.provider = 'sifre+google';
-        else { u.provider = 'google'; u.hash = ''; await db.run('DELETE FROM sessions WHERE uid = ?', u.id); }
-        await db.run('UPDATE users SET provider = ?, hash = ? WHERE id = ?', u.provider, u.hash, u.id);
-      }
-      const s = await newSession(u);
+      const g = await googleLogin(b.id_token || b.credential);
+      if (g.fail) return fail(g.status, g.message, 'auth');
       // Telefon uygulaması: belirteç doğrudan verilmez, tek kullanımlık kodla ve doğrulayıcıyla alınır
-      if (b.challenge) {
-        const ch = String(b.challenge).slice(0, 100);
-        const code = b64url(crypto.getRandomValues(new Uint8Array(24)));
-        await db.batch([['DELETE FROM codes WHERE exp < ?', Date.now()], ['INSERT INTO codes (c, token, ch, exp) VALUES (?, ?, ?, ?)', code, s.token, ch, Date.now() + 5 * 60e3]]);
-        return json(200, { code });
-      }
-      return json(200, s);
+      if (b.challenge) return json(200, { code: await makeCode(g.s.token, b.challenge) });
+      return json(200, g.s);
     }
     if (request.method === 'POST' && route === '/exchange') {
       const row = await db.one('SELECT * FROM codes WHERE c = ? AND exp > ?', String(b.code || ''), Date.now());
