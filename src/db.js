@@ -36,6 +36,10 @@ const SCHEMA = [
     token_exp INTEGER)`,
   `CREATE INDEX IF NOT EXISTS learn_links_expires ON learn_links(expires)`,
   `CREATE INDEX IF NOT EXISTS learn_links_owner ON learn_links(uid)`,
+  `CREATE TABLE IF NOT EXISTS connections (uid TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL, PRIMARY KEY (uid, kind))`,
+  `CREATE TABLE IF NOT EXISTS oauth_states (state TEXT PRIMARY KEY, uid TEXT NOT NULL, kind TEXT NOT NULL, exp INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS pending_actions (id TEXT PRIMARY KEY, uid TEXT NOT NULL, tool TEXT NOT NULL, args TEXT NOT NULL, status TEXT NOT NULL, result TEXT, exp INTEGER NOT NULL, created INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS pending_actions_uid ON pending_actions(uid)`,
 ];
 // Sonradan eklenen sütunlar (varsa hata verir, yok sayılır)
 const COLUMNS = [

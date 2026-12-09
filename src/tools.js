@@ -7,7 +7,7 @@ const log = (...a) => console.log(...a);
 
 // ---- Hangi aracın gerektiğine karar veren kısa ön adım
 // Sohbet mesajlarının çoğu araç istemez; boşuna gecikme olmasın diye önce kaba bir süzgeç uygulanır.
-const HINT = /(ara[şs]t[ıi]r|\bara\b|aray|bul\b|internet|google|\bweb\b|g[üu]ncel|son dakika|haber|bug[üu]n|yar[ıi]n|d[üu]n\b|bu hafta|[şs]u an|[şs]imdi|hava\s?durumu|hava nas|s[ıi]cakl[ıi]k|derece|fiyat|ka[çc] para|ka[çc] tl|\bkur\b|dolar|euro|sterlin|alt[ıi]n|borsa|bist|bitcoin|kripto|ma[çc]|skor|puan durumu|kim kazand|se[çc]im|\b20[2-3]\d\b|yeni [çc][ıi]kan|[çc][ıi]kt[ıi] m[ıi]|ne zaman|nerede|nereye|a[çc][ıi]k m[ıi]|adres|telefon numaras|n[öo]bet[çc]i|vizyon|film|dizi|hat[ıi]rlat|alarm|uyand[ıi]r|unutma|resim|g[öo]rsel|[çc]iz|[çc]izer|foto[ğg]raf|foto\b|logo|ill[üu]strasyon|duvar ka[ğg][ıi]d|wallpaper|draw|image|picture|search|latest|news|price|weather|remind|kimdir|nedir|kim\b|ka[çc]\b)/i;
+const HINT = /(ara[şs]t[ıi]r|\bara\b|aray|bul\b|internet|google|\bweb\b|g[üu]ncel|son dakika|haber|bug[üu]n|yar[ıi]n|d[üu]n\b|bu hafta|[şs]u an|[şs]imdi|hava\s?durumu|hava nas|s[ıi]cakl[ıi]k|derece|fiyat|ka[çc] para|ka[çc] tl|\bkur\b|dolar|euro|sterlin|alt[ıi]n|borsa|bist|bitcoin|kripto|ma[çc]|skor|puan durumu|kim kazand|se[çc]im|\b20[2-3]\d\b|yeni [çc][ıi]kan|[çc][ıi]kt[ıi] m[ıi]|ne zaman|nerede|nereye|a[çc][ıi]k m[ıi]|adres|telefon numaras|n[öo]bet[çc]i|vizyon|film|dizi|e-?posta|\bmail|gmail|drive|github|\bissue|\bdepo|\brepo|g[öo]nder|dosyam|dok[üu]man|hat[ıi]rlat|alarm|uyand[ıi]r|unutma|resim|g[öo]rsel|[çc]iz|[çc]izer|foto[ğg]raf|foto\b|logo|ill[üu]strasyon|duvar ka[ğg][ıi]d|wallpaper|draw|image|picture|search|latest|news|price|weather|remind|kimdir|nedir|kim\b|ka[çc]\b)/i;
 export const mayNeedTools = (text) => HINT.test(text);
 
 function localNow(TZ) {
@@ -26,17 +26,17 @@ export function localToEpoch(str, TZ) {
   return guess - off;
 }
 
-const PLAN = (TZ) => `Sen bir yönlendiricisin. Kullanıcının son mesajına (ve gerekirse önceki birkaç mesaja) bakıp YALNIZCA şu biçimde tek bir JSON nesnesi döndür, başka hiçbir şey yazma:
-{"search": null, "image": null, "reminder": null}
+const PLAN = (TZ, toolSpec = '') => `Sen bir yönlendiricisin. Kullanıcının son mesajına (ve gerekirse önceki birkaç mesaja) bakıp YALNIZCA şu biçimde tek bir JSON nesnesi döndür, başka hiçbir şey yazma:
+{"search": null, "image": null, "reminder": null, "action": null}
 - "search": Cevap güncel ya da gerçek zamanlı bilgi gerektiriyorsa (haberler, hava durumu, döviz/altın/hisse fiyatları, maç sonuçları, son olaylar, yeni çıkan ürünler, belirli bir yer, işletme veya kişi hakkında güncel bilgi, kullanıcının internette aramanı istemesi) kısa ve net bir arama sorgusu yaz (kullanıcının dilinde). Genel bilgi, sohbet, yazı yazma, çeviri, kod, matematik ve tavsiye için null bırak.
 - "image": Kullanıcı açıkça bir resim, görsel, çizim, logo ya da fotoğraf OLUŞTURMANI istiyorsa, görseli ayrıntılı anlatan İNGİLİZCE bir istem yaz. Aksi halde null.
-- "reminder": Kullanıcı açıkça bir şeyi hatırlatmanı istiyorsa {"at": "YYYY-MM-DD HH:MM", "text": "kısa hatırlatma metni"}. Şu anki yerel tarih ve saat: ${localNow(TZ)}. Saat belirtilmemişse 09:00 kullan; "10 dakika sonra" gibi göreli ifadeleri hesapla. Aksi halde null.`;
+- "reminder": Kullanıcı açıkça bir şeyi hatırlatmanı istiyorsa {"at": "YYYY-MM-DD HH:MM", "text": "kısa hatırlatma metni"}. Şu anki yerel tarih ve saat: ${localNow(TZ)}. Saat belirtilmemişse 09:00 kullan; "10 dakika sonra" gibi göreli ifadeleri hesapla. Aksi halde null.${toolSpec ? `\n- "action": Kullanıcı aşağıdaki araçlardan birini kullanmanı açıkça istiyorsa {"tool": "araç_adı", "args": {...}} yaz (args değerleri metin olmalı; e-posta gövdesi gibi metinleri kullanıcının isteğine göre sen yaz). Eksik zorunlu bilgi varsa (ör. alıcı adresi) null bırak. Aksi halde null. Araçlar:\n${toolSpec}` : ''}`;
 
-export async function plan(S, ctxMsgs, TZ) {
+export async function plan(S, ctxMsgs, TZ, toolSpec = '') {
   const recent = ctxMsgs.slice(-5).map((m) => ({ role: m.role, content: String(m.content).slice(0, 2000) }));
   const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), 9000);
   try {
-    const r = await openUpstream(S, { model: 'auto', stream: false, temperature: 0, max_tokens: 300, messages: [{ role: 'system', content: PLAN(TZ) }, ...recent, { role: 'user', content: 'Yukarıdaki son kullanıcı mesajı için JSON:' }] }, ac.signal);
+    const r = await openUpstream(S, { model: 'auto', stream: false, temperature: 0, max_tokens: toolSpec ? 900 : 300, messages: [{ role: 'system', content: PLAN(TZ, toolSpec) }, ...recent, { role: 'user', content: 'Yukarıdaki son kullanıcı mesajı için JSON:' }] }, ac.signal);
     const j = await r.json();
     let t = j.choices?.[0]?.message?.content || '';
     t = t.replace(/<think>[\s\S]*?<\/think>/g, '');
@@ -45,7 +45,8 @@ export async function plan(S, ctxMsgs, TZ) {
     const o = JSON.parse(m[0]);
     const str = (v) => (typeof v === 'string' && v.trim() && v.trim().toLowerCase() !== 'null' ? v.trim().slice(0, 600) : null);
     const rem = o.reminder && typeof o.reminder === 'object' && str(o.reminder.text) && str(o.reminder.at) ? { at: str(o.reminder.at), text: str(o.reminder.text) } : null;
-    return { search: str(o.search), image: str(o.image), reminder: rem };
+    const act = o.action && typeof o.action === 'object' && typeof o.action.tool === 'string' && o.action.args && typeof o.action.args === 'object' ? { tool: o.action.tool.trim(), args: o.action.args } : null;
+    return { search: str(o.search), image: str(o.image), reminder: rem, action: act };
   } catch (e) { log('yönlendirici', e.message); return {}; }
   finally { clearTimeout(timer); }
 }

@@ -10,7 +10,7 @@
     "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "404-page",
-    "run_worker_first": ["/", "/robots.txt", "/api/*", "/auth/*", "/admin/*", "/v1/*", "/v1", "/health"]
+    "run_worker_first": ["/", "/robots.txt", "/api/*", "/auth/*", "/connect/*", "/admin/*", "/v1/*", "/v1", "/health"]
   },
   // Hesaplar, oturumlar ve sohbetler: glassly.biz'deki MEVCUT veritabanıyla aynı olmalı.
   // Cloudflare paneli → Storage & databases → D1 → glassly-db → "Database ID" değerini buraya yapıştır.

@@ -69,3 +69,11 @@ npx wrangler dev
 - Web: `GET /api/config`, `GET|DELETE /api/chats`, `GET|PATCH|DELETE /api/chats/:id`, `POST /api/chat` (akışlı)
 - Bulut: `GET /v1/models`, `POST /v1/chat/completions`, `GET /health`
 
+
+## Gmail, Drive ve GitHub bağlantıları
+
+Ayarlar → Bağlantılar bölümünden Google (Gmail gönderme, Drive) ve GitHub hesabı bağlanır; yazma işlemleri onay kartıyla yapılır.
+
+- Secret: `GLASSLY_GOOGLE_CLIENT_SECRET` (Google Cloud'daki Web istemcisinin gizli anahtarı). Opsiyonel: `GLASSLY_SECRET_KEY`, `GLASSLY_GITHUB_CLIENT_ID`.
+- Google Cloud Web istemcisinde yetkili yönlendirme adresi: `https://ai.glassly.biz/connect/google/callback`
+- Kapsamlar: `gmail.send` ve `drive.file`

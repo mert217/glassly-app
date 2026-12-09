@@ -17,7 +17,30 @@
         "@cf/deepseek-ai/deepseek-r1-distill-qwen-32b",
         "@cf/google/gemma-3-12b-it",
         "@cf/openai/gpt-oss-20b",
-        "@cf/meta/llama-3.1-8b-instruct"
+        "@cf/meta/llama-3.1-8b-instruct",
+        "@cf/swiss-ai/apertus-v1.5-8b",
+        "@cf/cloudflare/clairic",
+        "@cf/cloudflare/clairic-flash",
+        "@cf/cloudflare/clef",
+        "@cf/cloudflare/clef-flash",
+        "@cf/deepseek-ai/deepseek-v4-flash-0731",
+        "@cf/deepseek-ai/deepseek-v4-pro-0813",
+        "@cf/deepseek-ai/deepseek-v4.1-flash-1017",
+        "@cf/utter-project/eurollm-9b-it",
+        "@cf/google/gemma-4-26b-a4b-it",
+        "@cf/aisingapore/gemma-sea-lion-v4-27b-it",
+        "@cf/zai-org/glm-4.7-flash",
+        "@cf/zai-org/glm-5.2",
+        "@cf/zai-org/glm-5.3",
+        "@cf/zai-org/glm-5.3-flash",
+        "@cf/thinkingmachines/inkling-2-small",
+        "@cf/moonshotai/kimi-k2.6",
+        "@cf/moonshotai/kimi-k2.7-code",
+        "@cf/meta/llama-3.1-8b-instruct-fp8",
+        "@cf/nvidia/nemotron-3-120b-a12b",
+        "@cf/qwen/qwen3-30b-a3b-fp8",
+        "@cf/qwen/qwen3.8-27b",
+        "@cf/qwen/qwq-32b"
       ],
       "tier": 2
     },
@@ -37,7 +60,7 @@
       "baseURL": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
       "keyless": true,
       "discover": true,
-      "limit": 14,
+      "limit": 30,
       "prefer": [
         "llama-3",
         "gpt-oss",
@@ -52,7 +75,7 @@
       "keyless": true,
       "discover": true,
       "free": true,
-      "limit": 14,
+      "limit": 30,
       "tier": 2
     },
     {
@@ -62,7 +85,7 @@
         "unused"
       ],
       "discover": true,
-      "limit": 8,
+      "limit": 50,
       "prefer": [
         "gpt-oss",
         "llama",
@@ -271,6 +294,80 @@
       "models": [
         "deepseek-chat"
       ],
+      "tier": 1
+    },
+    {
+      "name": "opencode",
+      "baseURL": "https://opencode.ai/zen/v1",
+      "keyless": true,
+      "models": [
+        "big-pickle",
+        "mimo-v2.6-flash-free",
+        "deepseek-v4.1-flash-free",
+        "iceman-free",
+        "flint-40b-free",
+        "nemotron-3.5-super-vl-free",
+        "nemotron-3.5-lightning-free",
+        "hy4-flash-free",
+        "seaglass-alpha-free",
+        "subq-savant-1.4-free",
+        "muse-ember-1.1-free"
+      ],
+      "tier": 3
+    },
+    {
+      "name": "unorouter",
+      "baseURL": "https://api.unorouter.com/v1",
+      "keys": [
+        "$UNOROUTER_KEY"
+      ],
+      "discover": true,
+      "free": true,
+      "limit": 40,
+      "tier": 1
+    },
+    {
+      "name": "requesty",
+      "baseURL": "https://router.requesty.ai/v1",
+      "keys": [
+        "$REQUESTY_KEY"
+      ],
+      "discover": true,
+      "free": true,
+      "limit": 20,
+      "tier": 1
+    },
+    {
+      "name": "openference",
+      "baseURL": "https://api.openference.com/v1",
+      "keys": [
+        "$OPENFERENCE_KEY"
+      ],
+      "discover": true,
+      "free": true,
+      "limit": 10,
+      "tier": 1
+    },
+    {
+      "name": "nous",
+      "baseURL": "https://inference-api.nousresearch.com/v1",
+      "keys": [
+        "$NOUS_KEY"
+      ],
+      "discover": true,
+      "free": true,
+      "limit": 10,
+      "tier": 1
+    },
+    {
+      "name": "orcarouter",
+      "baseURL": "https://api.orcarouter.ai/v1",
+      "keys": [
+        "$ORCAROUTER_KEY"
+      ],
+      "discover": true,
+      "free": true,
+      "limit": 20,
       "tier": 1
     }
   ],

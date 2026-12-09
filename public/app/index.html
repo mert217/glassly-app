@@ -69,6 +69,7 @@
       <div class="menu glass" id="meMenu" role="menu" hidden>
         <button role="menuitem" data-open-settings="account">Ayarlar</button>
         <button role="menuitem" data-open-settings="rem">Hatırlatıcılar</button>
+        <button role="menuitem" data-open-settings="conn">Bağlantılar</button>
         <button role="menuitem" data-open-settings="dev" id="menuDev" hidden>Geliştirici paneli</button>
         <button role="menuitem" id="logout">Çıkış yap</button>
       </div>
@@ -116,6 +117,7 @@
       <button role="tab" data-tab="account">Hesap</button>
       <button role="tab" data-tab="look">Görünüm ve ses</button>
       <button role="tab" data-tab="rem">Hatırlatıcılar</button>
+      <button role="tab" data-tab="conn">Bağlantılar</button>
       <button role="tab" data-tab="api">API</button>
       <button role="tab" data-tab="dev" id="tabDev" hidden>Geliştirici</button>
     </div>
@@ -151,6 +153,10 @@
           <div><b>Sesli sohbet</b><small class="muted">Mikrofonla konuştuğunda mesaj kendiliğinden gönderilir ve cevap sesli okunur.</small></div>
           <label class="switch"><input type="checkbox" id="voiceMode" /><i></i></label>
         </div>
+      </section>
+      <section data-pane="conn">
+        <p class="muted small">Gmail, Drive ve GitHub hesabını bağla; sohbette "Ayşe'ye toplantı özetini mail at" ya da "GitHub depolarımı listele" yazman yeter. E-posta göndermeden, dosya oluşturmadan ve issue açmadan önce her seferinde onayını isterim.</p>
+        <div class="conns" id="connList"></div>
       </section>
       <section data-pane="rem">
         <p class="muted small">Sohbette "yarın 9'da faturayı hatırlat" gibi yazman yeter. Zamanı gelince telefonuna ve açık tarayıcına bildirim gelir.</p>

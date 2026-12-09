@@ -272,3 +272,14 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round
   .srcs a { flex: none; max-width: 170px; }
   .tabs { overflow-x: auto; scrollbar-width: none; } .tabs button { white-space: nowrap; }
 }
+
+/* Bağlantılar ve onay kartı */
+.conns { display: grid; gap: 12px; margin-top: 8px; }
+.conn small svg { vertical-align: -3px; stroke: var(--accent-2); fill: none; stroke-width: 2.4; }
+.actcard { margin: 0 0 12px; padding: 14px 16px; border-radius: 14px; border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--stroke)); background: color-mix(in srgb, var(--accent) 10%, var(--glass)); max-width: 560px; }
+.actcard b { display: block; margin-bottom: 8px; }
+.actcard dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 8px; font-size: 13.5px; }
+.actcard dt { color: var(--text-2); } .actcard dd { margin: 0; overflow-wrap: anywhere; }
+.actcard pre { margin: 0 0 10px; padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; font: inherit; font-size: 13.5px; border-radius: 10px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.actcard .row { display: flex; gap: 8px; }
+.actcard .astat { margin: 0; font-size: 13.5px; } .actcard .astat.done { color: var(--accent-2); } .actcard .astat.error { color: #ff7a7a; }

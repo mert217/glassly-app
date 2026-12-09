@@ -304,12 +304,31 @@ function extrasEl(m) {
     r.innerHTML = `${ICON_BELL}<div><b>${esc(m.reminder.text)}</b><small>${esc(when(m.reminder.at))}</small></div>`;
     frag.append(r);
   }
+  if (m.action) frag.append(actionCard(m.action));
   for (const id of m.images || []) {
     const g = document.createElement('figure'); g.className = 'gen';
     g.innerHTML = `<img src="/api/img/${esc(id)}" alt="Oluşturulan görsel" /><a class="icon" href="/api/img/${esc(id)}" download="glassly.jpg" title="İndir" aria-label="İndir">${ICON_DL}</a>`;
     frag.append(g);
   }
   return frag;
+}
+function actionCard(a) {
+  const c = document.createElement('div'); c.className = 'actcard';
+  const draw = () => {
+    const st = a.state || 'pending'; const res = a.result || {};
+    const label = { done: res.done || 'Tamamlandı.', cancelled: 'İptal edildi.', expired: 'Süresi doldu, tekrar iste.', error: 'Yapılamadı: ' + (res.error || 'bilinmeyen hata'), running: 'İşleniyor…' }[st] || '';
+    c.innerHTML = `<b>${esc(a.title)}</b><dl>${(a.fields || []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>${a.text ? `<pre>${esc(a.text)}</pre>` : ''}`
+      + (st === 'pending' ? `<div class="row"><button class="btn primary sm" data-ok>${esc(a.okLabel || 'Onayla')}</button><button class="btn sm" data-no>Vazgeç</button></div>`
+        : `<p class="astat ${st}">${esc(label)}${res.link ? ` <a href="${esc(res.link)}" target="_blank" rel="noopener noreferrer">Aç</a>` : ''}</p>`);
+  };
+  const decide = async (approve) => {
+    c.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+    try { const j = await api('POST', '/api/actions/' + a.id, { approve }); a.state = j.state; a.result = j.result; }
+    catch (e) { a.state = 'error'; a.result = { error: e.message }; }
+    draw();
+  };
+  c.addEventListener('click', (e) => { if (e.target.closest('[data-ok]')) decide(true); else if (e.target.closest('[data-no]')) decide(false); });
+  draw(); return c;
 }
 function sourcesEl(list) {
   const w = document.createElement('div'); w.className = 'srcs';
@@ -424,6 +443,7 @@ async function stream(body, userMsg) {
         } else if (ev.type === 'delta') { out += ev.text; stat.hidden = true; if (!raf) raf = requestAnimationFrame(paint); }
         else if (ev.type === 'status') { stat.hidden = !ev.text; stat.innerHTML = ev.text ? `<span class="spin"></span>${esc(ev.text)}` : ''; }
         else if (ev.type === 'sources') meta.sources = ev.items;
+        else if (ev.type === 'action') { meta.action = ev.item; el.querySelector('.xtra').replaceChildren(extrasEl(meta)); toBottom(); }
         else if (ev.type === 'image') { meta.images = [ev.id]; el.querySelector('.xtra').replaceChildren(extrasEl(meta)); toBottom(); }
         else if (ev.type === 'reminder') { meta.reminder = ev.item; el.querySelector('.xtra').replaceChildren(extrasEl(meta)); onReminder(ev.item); }
         else if (ev.type === 'error') errMsg = ev.message;
@@ -450,6 +470,61 @@ async function stream(body, userMsg) {
   }
 }
 
+// ---------------------------------------------------------------- bağlantılar
+const ICON_OK = '<svg viewBox="0 0 24 24" width="16" height="16"><path d="m5 12 5 5 9-10"/></svg>';
+async function loadConnections() {
+  try { state.conn = await api('GET', '/api/connections'); } catch (e) { if (!state.conn) $('#connList').innerHTML = `<p class="muted small">${esc(e.message)}</p>`; return; }
+  drawConnections();
+}
+function drawConnections() {
+  const c = state.conn; if (!c) return;
+  const g = c.google; const h = c.github; const gc = g.connected;
+  const caps = gc ? [gc.gmailSend && 'e-posta gönderme', gc.gmailRead && 'e-posta okuma', gc.drive && (gc.driveFull ? 'Drive' : 'Drive (Glassly dosyaları)')].filter(Boolean).join(', ') : '';
+  $('#connList').innerHTML = `
+    <div class="toggle-row conn"><div><b>Google: Gmail ve Drive</b><small class="muted">${gc ? `${ICON_OK} ${esc(gc.email || 'Bağlı')} · ${esc(caps)}` : g.configured ? 'E-posta gönder, Drive dosyası oluştur ve ara.' : 'Henüz kurulmadı. Geliştirici Google istemci gizli anahtarını ekleyince açılır.'}</small></div>
+      ${gc ? '<button class="btn sm" data-conn="google-off">Bağlantıyı kes</button>' : g.configured ? '<button class="btn sm primary" data-conn="google-on">Google\'ı bağla</button>' : ''}</div>
+    <div class="toggle-row conn"><div><b>GitHub</b><small class="muted">${h.connected ? `${ICON_OK} @${esc(h.connected.login)}` : 'Depolarını, issue ve PR\'larını oku; onayınla issue aç ve yorum yaz.'}</small>
+      <div id="ghDev" class="small"></div></div>
+      ${h.connected ? '<button class="btn sm" data-conn="gh-off">Bağlantıyı kes</button>' : h.deviceFlow ? '<button class="btn sm primary" data-conn="gh-dev">GitHub ile bağlan</button>' : ''}</div>
+    ${h.connected ? '' : `<div class="f"><label class="lbl" for="ghTok">Ya da erişim belirteci (repo izinli)</label><div class="row"><input class="field" id="ghTok" type="password" autocomplete="off" placeholder="ghp_… ya da github_pat_…" /><button class="btn sm" data-conn="gh-tok">Bağla</button></div><p class="muted small">Belirteç sunucuda şifrelenerek saklanır. <a href="https://github.com/settings/tokens/new?scopes=repo,read:user&description=Glassly" target="_blank" rel="noopener noreferrer">Buradan oluşturabilirsin</a>.</p></div>`}`;
+}
+let ghTimer = 0;
+$('#connList').addEventListener('click', async (e) => {
+  const b = e.target.closest('[data-conn]'); if (!b) return;
+  const k = b.dataset.conn; b.disabled = true;
+  try {
+    if (k === 'google-on') { const j = await api('POST', '/api/connections/google/start'); location.href = j.url; return; }
+    if (k === 'google-off') { await api('DELETE', '/api/connections/google'); toast('Google bağlantısı kesildi'); }
+    if (k === 'gh-off') { await api('DELETE', '/api/connections/github'); toast('GitHub bağlantısı kesildi'); }
+    if (k === 'gh-tok') { const j = await api('POST', '/api/connections/github', { token: $('#ghTok').value }); toast('GitHub bağlandı: @' + j.login); }
+    if (k === 'gh-dev') {
+      const d = await api('POST', '/api/connections/github/device');
+      $('#ghDev').innerHTML = `Kod: <b>${esc(d.user_code)}</b> · <a href="${esc(d.verification_uri)}" target="_blank" rel="noopener noreferrer">GitHub'da aç ve kodu gir</a>`;
+      window.open(d.verification_uri, '_blank', 'noopener');
+      clearInterval(ghTimer);
+      ghTimer = setInterval(async () => {
+        try {
+          const j = await api('GET', '/api/connections/github/device');
+          if (j.state === 'pending') return;
+          clearInterval(ghTimer);
+          if (j.state === 'done') toast('GitHub bağlandı: @' + j.login); else toast(j.message || 'Süre doldu, tekrar dene.', 'err');
+          loadConnections();
+        } catch { clearInterval(ghTimer); }
+      }, Math.max(5, d.interval || 5) * 1000);
+      b.disabled = false; return;
+    }
+    await loadConnections();
+  } catch (err) { toast(err.message, 'err'); b.disabled = false; }
+});
+(function connReturn() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('baglandi') && !q.has('baglanti_hata')) return;
+  const ok = q.get('baglandi'); const bad = q.get('baglanti_hata');
+  history.replaceState(null, '', location.pathname + location.hash);
+  const t = setInterval(() => { if (state.user) { clearInterval(t); toast(bad ? 'Bağlantı kurulamadı: ' + bad : 'Google hesabı bağlandı', bad ? 'err' : ''); openSettings('conn'); } }, 300);
+  setTimeout(() => clearInterval(t), 15000);
+})();
+
 // ---------------------------------------------------------------- menü, çekmece
 $('#meBtn').addEventListener('click', (e) => { e.stopPropagation(); $('#meMenu').hidden = !$('#meMenu').hidden; });
 document.addEventListener('click', (e) => { if (!e.target.closest('#meMenu')) $('#meMenu').hidden = true; });
@@ -473,6 +548,7 @@ function showTab(t) {
   $$('.panes [data-pane]').forEach((p) => p.classList.toggle('on', p.dataset.pane === t));
   if (t === 'dev') loadDev();
   if (t === 'api') loadApiKeys();
+  if (t === 'conn') loadConnections();
   if (t === 'rem') { drawReminders(); loadReminders(); const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); if (!$('#remAt').value) $('#remAt').value = new Date(d - d.getTimezoneOffset() * 60e3).toISOString().slice(0, 16); }
   if (t === 'look') $('#voiceMode').checked = voiceMode();
 }

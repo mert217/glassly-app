@@ -129,6 +129,9 @@ export function createAccounts(db, env) {
   async function deleteUser(id) {
     await db.batch([
       ['DELETE FROM api_keys WHERE uid = ?', id],
+      ['DELETE FROM connections WHERE uid = ?', id],
+      ['DELETE FROM oauth_states WHERE uid = ?', id],
+      ['DELETE FROM pending_actions WHERE uid = ?', id],
       ['DELETE FROM api_usage WHERE uid = ?', id],
       ['DELETE FROM images WHERE uid = ?', id],
       ['DELETE FROM reminders WHERE uid = ?', id],
