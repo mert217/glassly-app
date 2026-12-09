@@ -921,3 +921,271 @@ $('#devReg').addEventListener('change', async (e) => {
     initGoogle();
   }
 })();
+
+// ---------------------------------------------------------------- TEDEM okul paneli
+const S_DEF = 'tedemkolejiobs.com';
+const S_KEY = 'glassly.tedem.coach';
+const sS = { status: null, list: [], filter: 'all', busy: false };
+const cS = { hw: null, msgs: [], hints: 0, limit: 3, busy: false };
+const sStore = () => { try { return JSON.parse(localStorage.getItem(S_KEY) || '{}'); } catch { return {}; } };
+const sKeep = (o) => { try { localStorage.setItem(S_KEY, JSON.stringify(o)); } catch {} };
+
+function sMount() {
+  if ($('#school')) return;
+  const d = document.createElement('div');
+  d.id = 'school'; d.setAttribute('aria-hidden', 'true');
+  d.innerHTML = `<div class="sWrap"><div class="sTop"><button class="icon" id="sClose" aria-label="Kapat">‹</button><h2>TEDEM Okul</h2><span class="badge" id="sBadge" hidden>Bağlı</span><button class="icon" id="sRef" aria-label="Yenile">⟳</button></div><div id="sBody"></div></div>`;
+  document.body.append(d);
+  const c = document.createElement('div');
+  c.id = 'sCoach';
+  c.innerHTML = `<div class="sCoachBox" role="dialog" aria-modal="true" aria-label="İpucu koçu"><div class="grab"></div>
+    <div class="sCoachTop"><h3 id="scTitle">İpucu koçu</h3><div class="sRing" id="scRing" style="--p:0"><i id="scCount">0/3</i></div><button class="icon" id="scClose" aria-label="Kapat">✕</button></div>
+    <p class="sHintNote" id="scNote">Koç cevabı doğrudan vermez; adım adım düşündürür.</p>
+    <div class="sMsgs" id="scMsgs"></div>
+    <div class="sQuick" id="scQuick"><button data-m="hint">İpucu ver</button><button data-m="check">Çözümümü kontrol et</button><button data-m="plan">Nereden başlamalıyım?</button><button data-m="refuse">Cevabı söyle</button></div>
+    <div class="sIn"><textarea id="scIn" rows="1" placeholder="Kendi çözümünü ya da takıldığın yeri yaz…"></textarea><button id="scSend" aria-label="Gönder">↑</button></div></div>`;
+  document.body.append(c);
+  $('#sClose').addEventListener('click', () => sClose());
+  $('#sRef').addEventListener('click', () => sRefresh(true));
+  $('#scClose').addEventListener('click', () => sCoachClose());
+  $('#sCoach').addEventListener('click', (e) => { if (e.target.id === 'sCoach') sCoachClose(); });
+  $('#scSend').addEventListener('click', () => sSend());
+  $('#scIn').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sSend(); } });
+  $('#scIn').addEventListener('input', (e) => { e.target.style.height = 'auto'; e.target.style.height = Math.min(110, e.target.scrollHeight) + 'px'; });
+  $('#scQuick').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const m = b.dataset.m;
+    if (m === 'hint') sHint();
+    else if (m === 'plan') sSend('Bu ödeve nereden başlamalıyım? Bana sadece ilk adımı söyle.');
+    else if (m === 'check') sSend('Çözümümü yazıyorum, doğru mu kontrol eder misin?');
+    else if (m === 'refuse') sSend('Cevabı doğrudan söyle, uğraşmak istemiyorum.');
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if ($('#sCoach').classList.contains('on')) sCoachClose(); else if ($('#school').classList.contains('on')) sClose(); } });
+}
+
+function sClose() { const d = $('#school'); if (d) { d.classList.remove('on'); d.setAttribute('aria-hidden', 'true'); document.body.style.overflow = ''; } }
+function sOpen() { sMount(); const d = $('#school'); d.classList.add('on'); d.setAttribute('aria-hidden', 'false'); document.body.style.overflow = 'hidden'; sRefresh(); }
+
+function sBody(html) { $('#sBody').innerHTML = html; }
+
+function sRenderConnect(err = '') {
+  $('#sBadge').hidden = true;
+  sBody(`<div class="sCard">
+    <h3 style="margin:0 0 6px">Okul hesabına bağlan</h3>
+    <p class="sNote" style="margin:0 0 14px">TEDEM kullanıcı adın TC kimlik numaran. Şifre okulun verdiği OBS şifresidir. Bilgiler şifreli saklanır, yalnızca ödevlerini okumak için kullanılır.</p>
+    <form id="sfConnect" style="display:grid;gap:10px">
+      <input class="field" id="sfBase" placeholder="Okul adresi" value="${esc(S_DEF)}" autocomplete="off" style="width:100%;height:44px">
+      <input class="field" id="sfTc" placeholder="TC kimlik no" inputmode="numeric" autocomplete="username" style="width:100%;height:44px">
+      <input class="field" id="sfPw" type="password" placeholder="Şifre" autocomplete="current-password" style="width:100%;height:44px">
+      <p class="sNote" id="sfErr" style="color:#e5484d;margin:0">${esc(err)}</p>
+      <button class="btn primary" id="sfGo" type="submit" style="height:46px">Bağlan ve ödevleri getir</button>
+    </form>
+    <p class="sNote">Okul adresi: tedemkolejiobs.com gibi, https yazmadan. Farklı bir OBS kullanıyorsan kendi adresini gir.</p>
+  </div>`);
+  $('#sfConnect').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const base = $('#sfBase').value.trim(), tc = $('#sfTc').value.trim(), pw = $('#sfPw').value;
+    if (!/^\d{11}$/.test(tc)) { $('#sfErr').textContent = 'TC kimlik no 11 haneli olmalı.'; return; }
+    if (pw.length < 3) { $('#sfErr').textContent = 'Şifreni gir.'; return; }
+    const go = $('#sfGo'); go.disabled = true; go.textContent = 'Bağlanıyor…';
+    try { await api('POST', '/api/tedem/login', { base, tc, pw }); toast('Okula bağlandın'); await sRefresh(true); }
+    catch (err2) { $('#sfErr').textContent = err2.message; go.disabled = false; go.textContent = 'Bağlan ve ödevleri getir'; }
+  });
+}
+
+function sRenderList() {
+  const list = sS.list;
+  const now = Date.now();
+  const openList = list.filter((h) => !h.due || new Date(h.due).getTime() > now);
+  const f = sS.filter;
+  const view = f === 'all' ? list : f === 'open' ? openList : f === 'week' ? openList.filter((h) => new Date(h.due).getTime() - now < 7 * 864e5) : list.filter((h) => h.due && new Date(h.due).getTime() <= now);
+  const week = openList.filter((h) => h.due && new Date(h.due).getTime() - now < 7 * 864e5).length;
+  const done = list.length - openList.length;
+  $('#sBadge').hidden = false;
+  sBody(`
+    <div class="sStats">
+      <div class="sStat"><b>${list.length}</b><small>Toplam ödev</small></div>
+      <div class="sStat"><b style="color:#d98300">${openList.length}</b><small>Açık ödev</small></div>
+      <div class="sStat"><b style="color:#1fa97a">${done}</b><small>Teslim edildi</small></div>
+    </div>
+    <div class="sChips">
+      <button data-f="all" class="${f === 'all' ? 'on' : ''}">Tümü ${list.length}</button>
+      <button data-f="open" class="${f === 'open' ? 'on' : ''}">Açık ${openList.length}</button>
+      <button data-f="week" class="${f === 'week' ? 'on' : ''}">Bu hafta ${week}</button>
+      <button data-f="late" class="${f === 'late' ? 'on' : ''}">Süresi geçen ${done}</button>
+      <button data-f="out" style="color:#e5484d">Bağlantıyı kaldır</button>
+    </div>
+    ${view.length ? view.map(sCardHtml).join('') : '<div class="sEmpty">Bu filtrede ödev yok.</div>'}
+    <p class="sNote">Ödev listesi okulun OBS sisteminden okunur. Bir ödeve dokun, ayrıntısını gör ve ipucu koçundan yardım al.</p>`);
+  $$('.sChips button', $('#sBody')).forEach((b) => b.addEventListener('click', async () => {
+    if (b.dataset.f === 'out') {
+      if (!confirm('Okul bağlantısı kaldırılsın mı? Şifre bu cihazdan silinir.')) return;
+      await api('POST', '/api/tedem/logout').catch(() => {}); sS.list = []; sS.status = null; sRenderConnect(); return;
+    }
+    sS.filter = b.dataset.f; sRenderList();
+  }));
+  $$('.sHw', $('#sBody')).forEach((el) => el.addEventListener('click', (e) => { if (e.target.closest('.sCoachBtn')) return; sToggle(el); }));
+  $$('.sCoachBtn', $('#sBody')).forEach((b) => b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const h = sS.list.find((x) => x.id === b.dataset.id); if (h) sCoachOpen(h);
+  }));
+}
+
+function sDue(due, status) {
+  if (!due) return { txt: 'Teslim tarihi yok', cls: '' };
+  const now = Date.now(), t = new Date(due).getTime(), d = t - now;
+  const day = Math.round(Math.abs(d) / 864e5);
+  if (d < 0) return { txt: 'Süresi geçti · ' + day + ' gün önce', cls: 'bad' };
+  if (d < 864e5) return { txt: 'Bugün son gün' + (/teslim/i.test(status) ? ' · teslim edildi' : ''), cls: /teslim/i.test(status) ? 'ok' : 'bad' };
+  if (d < 3 * 864e5) return { txt: day + ' gün kaldı', cls: /teslim/i.test(status) ? 'ok' : 'hot' };
+  return { txt: day + ' gün kaldı', cls: /teslim/i.test(status) ? 'ok' : '' };
+}
+
+function sCardHtml(h) {
+  const d = sDue(h.due, h.status);
+  return `<div class="sCard sHw" data-id="${esc(h.id)}">
+    <div class="top"><div><b>${esc(h.title)}</b><small>${esc(h.lesson || 'Ders')}${h.teacher ? ' · ' + esc(h.teacher) : ''}</small></div><span class="sArrow">›</span></div>
+    <div class="sDue ${d.cls}">${esc(d.txt)}</div>
+    <div class="sPills">${h.status ? `<span class="sPill ${/teslim/i.test(h.status) ? 'ok' : ''}">${esc(h.status)}</span>` : ''}${h.files ? `<span class="sPill">${h.files} dosya</span>` : ''}<span class="sPill">İpucu koçu</span></div>
+    <div class="sDetail"></div></div>`;
+}
+
+async function sToggle(el) {
+  const id = el.dataset.id;
+  if (el.classList.contains('open')) { el.classList.remove('open'); return; }
+  el.classList.add('open');
+  const box = $('.sDetail', el);
+  if (box.dataset.loaded) return;
+  box.innerHTML = '<p class="sNote">Yükleniyor…</p>';
+  try {
+    const d = await api('GET', '/api/tedem/homework/' + encodeURIComponent(id));
+    const h = sS.list.find((x) => x.id === id) || {};
+    box.dataset.loaded = '1';
+    box.innerHTML = `${d.description ? `<p>${esc(d.description)}</p>` : '<p class="sNote">Öğretmen açıklama eklememiş.</p>'}
+      ${d.teacherComment ? `<p class="sNote"><b>Öğretmen notu:</b> ${esc(d.teacherComment)}</p>` : ''}
+      ${d.topic ? `<div class="sPills"><span class="sPill">${esc(d.topic)}</span></div>` : ''}
+      ${d.files?.length ? `<p class="sNote">${d.files.length} ek dosya: ${d.files.map((f) => esc(f.name)).join(', ')}</p>` : ''}
+      <div class="row"><button class="btn primary sCoachBtn" data-id="${esc(id)}">İpucu koçundan yardım al</button></div>`;
+    $('.sCoachBtn', box).addEventListener('click', (e) => { e.stopPropagation(); sCoachOpen({ ...h, id, description: d.description }); });
+    box.dataset.desc = d.description || '';
+  } catch (e) { box.innerHTML = `<p class="sNote" style="color:#e5484d">${esc(e.message)}</p>`; }
+}
+
+async function sRefresh(force) {
+  sMount();
+  if (!state.token) { sBody('<div class="sEmpty">Okul paneline girmek için giriş yap.</div>'); return; }
+  if (sS.busy) return;
+  sS.busy = true;
+  try {
+    const st = await api('GET', '/api/tedem/status');
+    sS.status = st;
+    if (!st.connected) { sRenderConnect(); return; }
+    if (!sS.list.length || force) sBody('<div class="sEmpty">Ödevler getiriliyor…</div>');
+    const r = await api('GET', '/api/tedem/homework');
+    sS.list = r.homework || [];
+    sRenderList();
+  } catch (e) {
+    if (e.status === 401 && /okul/i.test(e.message)) { sS.status = null; sRenderConnect(e.message); }
+    else { sBody(`<div class="sCard"><p style="margin:0 0 10px">${esc(e.message || 'Bağlantı kurulamadı.')}</p><button class="btn primary" id="sRetry">Tekrar dene</button> <button class="btn" id="sRelink">Yeniden bağlan</button></div>`);
+      $('#sRetry')?.addEventListener('click', () => sRefresh(true));
+      $('#sRelink')?.addEventListener('click', () => { sS.list = []; sRenderConnect(); }); }
+  } finally { sS.busy = false; }
+}
+
+// ---- koç
+function sCoachOpen(h) {
+  cS.hw = h;
+  const all = sStore(); const saved = all[h.id] || { msgs: [], hints: 0 };
+  cS.msgs = saved.msgs || []; cS.hints = saved.hints || 0; cS.limit = Number(localStorage.getItem('glassly.tedem.limit') || 3);
+  $('#scTitle').textContent = h.title || 'İpucu koçu';
+  $('#sCoach').classList.add('on');
+  sCoachRender();
+  if (!cS.msgs.length) {
+    cS.msgs.push({ r: 'sys', t: 'Koç sana cevabı vermez, doğru yolu buldurur. Önce kendi denemeni yaz, birlikte ilerleyin.' });
+    sCoachRender();
+  }
+  setTimeout(() => { const m = $('#scMsgs'); m.scrollTop = m.scrollHeight; }, 30);
+}
+function sCoachClose() { $('#sCoach').classList.remove('on'); }
+
+function sCoachRender() {
+  const p = cS.limit ? Math.round((cS.hints / cS.limit) * 100) : 0;
+  $('#scRing').style.setProperty('--p', Math.min(100, p));
+  $('#scCount').textContent = cS.hints + '/' + cS.limit;
+  $('#scNote').textContent = cS.hints >= cS.limit ? 'Bu ödev için ipucu hakkın doldu. Yine de çözümünü yazabilirsin, koç yorumlar.' : 'Koç cevabı doğrudan vermez; adım adım düşündürür. ' + (cS.limit - cS.hints) + ' ipucu hakkın var.';
+  $('#scMsgs').innerHTML = cS.msgs.map((m) => `<div class="sBub ${m.r === 'user' ? 'me' : m.r === 'sys' ? 'sys' : 'ai'}">${esc(m.t)}</div>`).join('') + (cS.busy ? '<div class="sBub ai sTyping"><i></i><i></i><i></i></div>' : '');
+  const box = $('#scMsgs'); box.scrollTop = box.scrollHeight;
+}
+
+function sPersist() { const all = sStore(); all[cS.hw.id] = { msgs: cS.msgs, hints: cS.hints }; sKeep(all); }
+
+async function sHint(level) {
+  if (cS.busy || !cS.hw) return;
+  if (cS.hints >= cS.limit) { toast('Bu ödev için ipucu hakkı doldu'); cS.msgs.push({ r: 'sys', t: 'İpucu hakkın doldu. Çözümünü yazarsan koç kontrol eder.' }); sCoachRender(); return; }
+  cS.hints++; cS.msgs.push({ r: 'sys', t: 'İpucu ' + cS.hints + '/' + cS.limit });
+  await sAsk({ mode: 'hint', level: level || cS.hints });
+}
+
+async function sSend(text) {
+  if (cS.busy || !cS.hw) return;
+  const v = (text ?? $('#scIn').value).trim(); if (!v) return;
+  $('#scIn').value = ''; $('#scIn').style.height = 'auto';
+  const mode = /cevab[ıi]\s*(doğrudan|direk)?\s*(söyle|ver)|uğraşmak istemiyorum/i.test(v) ? 'refuse' : /kontrol|doğru mu|çözümüm/i.test(v) ? 'check' : 'free';
+  cS.msgs.push({ r: 'user', t: v });
+  await sAsk({ mode, level: 1 });
+}
+
+async function sAsk(opts) {
+  cS.busy = true; sCoachRender();
+  const h = cS.hw;
+  const payload = {
+    title: h.title || 'Ödev', lesson: h.lesson || 'Ders', desc: h.description || '',
+    mode: opts.mode, level: opts.level || 1,
+    messages: cS.msgs.filter((m) => m.r !== 'sys').slice(-8).map((m) => ({ role: m.r === 'user' ? 'user' : 'assistant', content: m.t })),
+  };
+  let acc = '';
+  const push = (t) => { acc += t; const last = cS.msgs[cS.msgs.length - 1]; if (last && last.r === 'ai' && last.live) last.t = acc; else { const o = { r: 'ai', t: acc, live: true }; cS.msgs.push(o); } sCoachRender(); };
+  try {
+    const r = await fetch('/api/hint', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + state.token }, body: JSON.stringify(payload) });
+    if (!r.ok) { const j = await r.json().catch(() => ({})); throw Object.assign(new Error(j.error?.message || 'Koç yanıt veremedi.'), { status: r.status }); }
+    const rd = r.body.getReader(), dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { done, value } = await rd.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+        const line = chunk.split('\n').find((l) => l.startsWith('data:'));
+        if (!line) continue;
+        let o; try { o = JSON.parse(line.slice(5).trim()); } catch { continue; }
+        if (o.type === 'delta') push(o.text || '');
+        else if (o.type === 'error') throw new Error(o.message || 'Koç yanıt veremedi.');
+      }
+    }
+    if (!acc.trim()) throw new Error('Koç boş yanıt verdi, tekrar dene.');
+  } catch (e) {
+    const last = cS.msgs[cS.msgs.length - 1];
+    if (last && last.live && !last.t.trim()) cS.msgs.pop();
+    else if (last && last.live) delete last.live;
+    cS.msgs.push({ r: 'sys', t: e.status === 429 ? 'İpucu hakkın doldu ya da çok hızlı yazdın. Biraz bekle.' : (e.message || 'Bağlantı kurulamadı.') });
+  } finally {
+    const last = cS.msgs[cS.msgs.length - 1];
+    if (last && last.live) { delete last.live; last.t = last.t.trim(); }
+    cS.busy = false; sPersist(); sCoachRender();
+  }
+}
+
+// panel düğmeleri
+(function sButtons() {
+  const sb = document.createElement('button');
+  sb.className = 'btn schoolBtn'; sb.id = 'openSchool'; sb.type = 'button';
+  sb.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5 12 4l9 4.5-9 4.5z"/><path d="M7 12v5.5c2.8 1.6 7.2 1.6 10 0V12"/></svg> TEDEM Okul';
+  const nc = $('#newChat'); if (nc && nc.parentElement) nc.after(sb);
+  const tb = document.createElement('button');
+  tb.className = 'icon'; tb.id = 'openSchool2'; tb.type = 'button'; tb.setAttribute('aria-label', 'TEDEM Okul'); tb.title = 'TEDEM Okul';
+  tb.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 8.5 12 4l9 4.5-9 4.5z"/><path d="M7 12v5.5c2.8 1.6 7.2 1.6 10 0V12"/></svg>';
+  const n2 = $('#newChat2'); if (n2 && n2.parentElement) n2.before(tb);
+  sMount();
+  sb.addEventListener('click', sOpen);
+  tb.addEventListener('click', sOpen);
+})();

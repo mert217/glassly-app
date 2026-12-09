@@ -11,6 +11,7 @@ import { completeReliably } from './stream.js';
 import { hasApiKey, externalApi, manageKeys } from './apikeys.js';
 import { learn } from './learn.js';
 import { createConnect } from './connect.js';
+import { createTedem } from './tedem.js';
 
 const log = (...a) => console.log(...a);
 const json = (status, obj, extra = {}) => new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...CORS, ...extra } });
@@ -33,6 +34,25 @@ const SYSTEM = (u, TZ) => [
   ...(u.role === 'gelistirici' || String(u.email || '').toLowerCase() === 'ahmetmertevci@gmail.com' ? ['Şu an konuştuğun kişi seni yapan kişi, yani geliştiricin Ahmet Mert Evci. Onu tanıdığını belli et.'] : []),
   `Kullanıcının adı: ${u.name}. Bugünün tarihi: ${new Date().toLocaleDateString('tr-TR', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}.`,
 ].join('\n');
+
+
+// TEDEM ödev koçu: cevabı asla vermeyen, adım adım düşündüren sistem istemi.
+const COACH = (h) => [
+  'Sen "TEDEM Ödev Koçu"sun: ' + h.lesson + ' dersinde bir öğrenciye ödevinde yardım ediyorsun.',
+  'Ödev: "' + h.title + '".' + (h.desc ? ' Öğretmenin açıklaması: ' + h.desc : ''),
+  'Değişmez kurallar:',
+  '1) Nihai cevabı, sonucu, doğru seçeneği, sayısal çözümü veya tam çözümü ASLA yazma.',
+  '2) Öğrenciyi düşündür: kısa sorular sor, küçük adımlar öner, kendi denemesini yaptır.',
+  '3) Her yanıt en fazla 3 cümle ya da 3 kısa madde olsun.',
+  '4) Öğrencinin denemesini değerlendirirken doğru olan kısmı söyle, hatanın yerini işaret et; doğrusunu yazma.',
+  '5) Cevabı ısrarla isterse kibarca reddet ve soruyu daha küçük parçalara böl.',
+  '6) Türkçe, sıcak ve sade konuş; emoji kullanma.',
+].join('\n');
+const HINT_LEVELS = [
+  'Küçük bir ipucu ver: yalnızca ilk adımı hatırlat. Hiçbir sonuç veya işlem yazma.',
+  'Orta düzey ipucu: izlenecek yöntemi hatırlat ve benzer ama farklı sayılarla küçük bir örnek göster; ödevin kendi sayılarını çözme.',
+  'Yol göster: çözüm planını 3 madde halinde ver. Her maddede ne yapılacağını söyle, işlemleri yapıp sonucu yazma.',
+];
 
 const REPO = 'mert217/Glassly-AI';
 const DL = (f) => `https://github.com/${REPO}/releases/latest/download/${f}`;
@@ -71,7 +91,50 @@ function contextText(row) {
 const clean = (s, n) => String(s ?? '').slice(0, n);
 
 // Ek uçlar: görseller, ses, hatırlatıcılar, sohbet araması, masaüstü eşitleme
-async function extraApi(request, p, me, { db, acc, S, env }) {
+async function extraApi(request, p, me, { db, acc, S, env, ctx }) {
+  if (p.startsWith('/api/tedem')) {
+    const tedem = createTedem(db, env);
+    try {
+      if (p === '/api/tedem/status' && request.method === 'GET') return json(200, await tedem.status(me.id));
+      if (p === '/api/tedem/login' && request.method === 'POST') { const b = await readJSON(request, 5000); return json(200, await tedem.login(me.id, b.base, b.tc, b.pw)); }
+      if (p === '/api/tedem/logout' && (request.method === 'POST' || request.method === 'DELETE')) { await tedem.logout(me.id); return json(200, { ok: true }); }
+      if (p === '/api/tedem/homework' && request.method === 'GET') return json(200, { homework: await tedem.homework(me.id) });
+      const hm = p.match(/^\/api\/tedem\/homework\/([\w-]{1,20})$/);
+      if (hm && request.method === 'GET') return json(200, await tedem.detail(me.id, hm[1]));
+    } catch (e) { return fail(e.status || 502, e.message || 'TEDEM bağlantı hatası'); }
+    return fail(404, 'Bulunamadı');
+  }
+  if (p === '/api/hint' && request.method === 'POST') {
+    if (!acc.isAdmin(me) && limited(S, 'hint:' + me.id)) return fail(429, 'Biraz yavaşla, bir dakika sonra tekrar dene.', 'rate_limit');
+    let b; try { b = await readJSON(request, 120000); } catch (e) { return fail(e.status || 400, e.message); }
+    if (!(await acc.consumeExtra(me, 'hint', Number(env.GLASSLY_HINT_LIMIT || 300)))) return fail(429, 'Bugünkü ipucu hakkın doldu. Yarın devam edebilirsin.', 'daily_limit');
+    const mode = ['hint', 'check', 'refuse', 'free'].includes(b.mode) ? b.mode : 'hint';
+    const level = Math.max(1, Math.min(3, Number(b.level) || 1));
+    const hist = (Array.isArray(b.messages) ? b.messages : []).slice(-10)
+      .map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: clean(String(m.content || ''), 4000) }))
+      .filter((m) => m.content.trim());
+    const sys = COACH({ title: clean(String(b.title || 'Ödev'), 120), lesson: clean(String(b.lesson || 'Ders'), 60), desc: clean(String(b.desc || ''), 800) })
+      + '\n\nGörev: ' + (mode === 'check'
+        ? 'Öğrencinin denemesini değerlendir: doğru olan kısmı söyle, hatayı konumlandır, doğrusunu yazma ve tek bir yönlendirici soru sor.'
+        : mode === 'refuse'
+          ? 'Öğrenci doğrudan cevabı istiyor. Cevabı verme; neden vermediğini tek cümleyle söyle ve onu küçük bir adıma yönlendir.'
+          : mode === 'free' ? 'Öğrencinin sorusuna ipucu vererek yardım et; cevabı verme.' : HINT_LEVELS[level - 1]);
+    const msgs = [{ role: 'system', content: sys }, ...hist];
+    const { readable, writable } = new TransformStream();
+    const w = writable.getWriter(); const e2 = new TextEncoder();
+    const send = (o) => w.write(e2.encode(`data: ${JSON.stringify(o)}\n\n`)).catch(() => {});
+    ctx.waitUntil((async () => {
+      let out = ''; const heartbeat = setInterval(() => send({ type: 'ping' }), 15000);
+      try {
+        const r = await openUpstream(S, { model: 'auto', stream: true, max_tokens: 520, messages: msgs }, request.signal);
+        if (!r.body) throw new Error('boş yanıt');
+        await completeReliably({ response: r, signal: request.signal, messages: msgs, open: (m) => openUpstream(S, { model: 'auto', stream: true, max_tokens: 520, messages: m }, request.signal), onText: async (t) => { out += t; await send({ type: 'delta', text: t }); } });
+        if (!out.trim()) throw new Error('boş yanıt');
+      } catch (e) { log('ipucu', e.message); await send({ type: 'error', message: 'Koç şu an yanıt veremedi, birazdan tekrar dene.' }); }
+      finally { clearInterval(heartbeat); await send({ type: 'done' }); await w.close().catch(() => {}); }
+    })());
+    return new Response(readable, { headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache', 'x-accel-buffering': 'no', ...CORS } });
+  }
   if (p === '/api/stt' && request.method === 'POST') {
     if (!acc.isAdmin(me) && limited(S, 'stt:' + me.id)) return fail(429, 'Biraz yavaşla, bir dakika sonra tekrar dene.', 'rate_limit');
     const buf = await request.arrayBuffer();
@@ -242,7 +305,7 @@ async function webApi(request, p, ctx, { db, acc, S, env }) {
       return json(200, { ok: true });
     }
   }
-  const more = await extraApi(request, p, me, { db, acc, S, env });
+  const more = await extraApi(request, p, me, { db, acc, S, env, ctx });
   if (more) return more;
 
   if (p === '/api/chat' && request.method === 'POST') {
