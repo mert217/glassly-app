@@ -8,7 +8,11 @@ const HOMEWORK = [
   { id: '101', title: 'Türev alma alıştırmaları', lesson: 'Matematik', teaNameSurname: 'Gözde Haramankaya', endDate: '10.12.2026 23:59', statusName: 'Devam ediyor' },
   { id: '102', title: 'Paragraf testi', lesson: 'Türkçe', teaNameSurname: 'Ali Veli', endDate: '05.12.2026 23:59', statusName: 'Teslim edildi' },
 ];
-const EXAMS = [{ examName: 'Matematik 2. Yazılı', lessonName: 'Matematik', examDate: '18.12.2026 09:30' }];
+// Sınav listesi ilk aday yolda değil: keşif sırasının çalıştığını gösterir
+const EXAMS = [
+  { id: '7', examName: 'Fen Bilgisi Yazılı Sınavı', lessonName: 'Fen Bilgisi', teacherName: 'Gözde Haramankaya', examDate: '17.12.2026', examTime: '09:30', duration: '40', classroom: 'A-201', subjects: 'Madde ve ısı' },
+  { id: '9', examName: 'Matematik Yazılı Sınavı', lessonName: 'Matematik', teacherName: 'Gizem Yiğit', examDate: '10.12.2026', examTime: '10:00', duration: '40' },
+];
 
 function resp(body, { status = 200, type = 'application/json', cookies = [] } = {}) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
@@ -36,7 +40,9 @@ function installFakeOBS() {
     }
     if (p === '/obsapi/homework/getHomeworkList') return resp(HOMEWORK);
     if (p === '/obsapi/homework/getHomeworkDetail') return resp({ data: { description: 'Sayfa 42, sorular 1-10', teacherComment: 'Özenli yap', konuAd: 'Türev', attachFiles: [{ fileName: 'test.pdf', fileId: '9' }] } });
-    if (p === '/obsapi/exam/getExamList') return resp({ data: EXAMS });
+    if (p === '/obsapi/exam/getExamProgram') return resp({ data: EXAMS });          // gerçek uç
+    if (p === '/obsapi/exam/getExamDetail') return resp({ data: { examName: 'Matematik Yazılı Sınavı', lessonName: 'Matematik', description: 'Türev ve limit', attachFiles: [{ fileName: 'konular.pdf', fileId: '3' }] } });
+    if (p === '/obsapi/schedule/getWeekly') return resp({ data: [{ day: 'Pazartesi', lesson: 'Matematik' }] });
     return resp({ error: 'yok' }, { status: 404 });
   };
   return calls;
@@ -69,7 +75,7 @@ function fakeDB() {
   };
 }
 
-test('TEDEM ödev ve sınav bilgisini sohbete taşır', async (t) => {
+test('TEDEM ödev, sınav ve menü bilgisini sohbete taşır', async (t) => {
   const calls = installFakeOBS();
   t.after(() => { delete globalThis.fetch; });
 
@@ -81,28 +87,51 @@ test('TEDEM ödev ve sınav bilgisini sohbete taşır', async (t) => {
   await tedem.login('u1', 'obs.example.com', '12345', 'sifre');
   const T = await tedem.chatTools('u1');
   const byName = Object.fromEntries(T.map((x) => [x.name, x]));
-  assert.deepEqual(Object.keys(byName).sort(), ['tedem_homework', 'tedem_homework_detail', 'tedem_page', 'tedem_sections']);
+  assert.deepEqual(Object.keys(byName).sort(), ['tedem_exam_detail', 'tedem_exams', 'tedem_homework', 'tedem_homework_detail', 'tedem_page', 'tedem_sections']);
   assert.equal(T.every((x) => x.write === false), true, 'hepsi salt okuma olmalı');
 
+  // ödevler
   const hw = await byName.tedem_homework.run({});
   assert.equal(hw.count, 2);
   assert.equal(hw.homework[0].lesson, 'Matematik');
   assert.match(hw.homework[0].due, /^\d{4}-\d{2}-\d{2}T/);
-
-  const filtered = await byName.tedem_homework.run({ ders: 'türkçe' });
-  assert.equal(filtered.count, 1);
+  assert.equal((await byName.tedem_homework.run({ ders: 'türkçe' })).count, 1);
 
   const d = await byName.tedem_homework_detail.run({ id: '101' });
   assert.equal(d.topic, 'Türev');
   assert.equal(d.files[0].name, 'test.pdf');
 
+  // sınavlar: menüdeki yol 404 veriyor, keşif doğru uca düşmeli
+  const ex = await byName.tedem_exams.run({});
+  assert.equal(ex.count, 2);
+  assert.equal(ex.exams[0].lesson, 'Matematik', 'tarihe göre sıralanmalı');
+  assert.match(ex.exams[0].at, /^2026-12-10T/);
+  assert.equal(ex.exams[0].time, '10:00');
+  assert.equal(ex.exams[1].room, 'A-201');
+  assert.equal(ex.exams[1].topics, 'Madde ve ısı');
+  assert.ok(calls.some((c) => c.path === '/obsapi/exam/getExamProgram'), 'çalışan yol denenmeli');
+
+  // ders süzgeci
+  const math = await byName.tedem_exams.run({ ders: 'matematik' });
+  assert.equal(math.count, 1);
+
+  // çalışan yol bağlantıda saklanır: ikinci çağrıda menüye dönülmez
+  const menuCalls = calls.filter((c) => c.path === '/require/menuLoader.php').length;
+  await byName.tedem_exams.run({});
+  assert.equal(calls.filter((c) => c.path === '/require/menuLoader.php').length, menuCalls, 'önbelleklenen yol kullanılmalı');
+
+  const ed = await byName.tedem_exam_detail.run({ id: '9' });
+  assert.equal(ed.description, 'Türev ve limit');
+  assert.equal(ed.files[0].name, 'konular.pdf');
+
+  // menü ve sayfa
   const sec = await byName.tedem_sections.run({});
   assert.equal(sec.sections.find((s) => s.name === 'Sınavlar').path, '/obsapi/exam/getExamList');
+  const pg = await byName.tedem_page.run({ path: '/obsapi/schedule/getWeekly', query: { hafta: '2' } });
+  assert.equal(pg.data[0].lesson, 'Matematik');
+  assert.equal(calls.at(-1).query, '?hafta=2');
 
-  const exams = await byName.tedem_page.run({ path: '/obsapi/exam/getExamList', query: { donem: '1' } });
-  assert.equal(exams.data[0].examName, 'Matematik 2. Yazılı');
-  assert.equal(calls.at(-1).query, '?donem=1');
-
+  // izin verilmeyen yollar
   await assert.rejects(() => byName.tedem_page.run({ path: 'https://baska-site.com/x' }));
   await assert.rejects(() => byName.tedem_page.run({ path: '/obsapi/../../../etc/passwd' }));
 });

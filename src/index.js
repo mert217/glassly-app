@@ -387,7 +387,7 @@ async function webApi(request, p, ctx, { db, acc, S, env }) {
           // TEDEM okul hesabı bağlıysa ödev/sınav araçları da sohbette kullanılabilir
           const tedemTools = await createTedem(db, env).chatTools(me.id).catch(() => []);
           toolList.push(...tedemTools);
-          if (tedemTools.length) notes.push('Kullanıcının TEDEM okul hesabı bağlı; ödev ve sınav bilgileri tedem_ araçlarıyla okunabilir. Ödev listesi için tedem_homework (gerekirse tedem_homework_detail), sınav ve not bilgisi için önce tedem_sections sonra tedem_page kullan. Yalnızca araçtan gelen bilgiyi aktar, uydurma; teslim tarihlerini bugüne göre geçmiş/gelecek diye yorumla.');
+          if (tedemTools.length) notes.push('Kullanıcının TEDEM okul hesabı bağlı. Ödev listesi için tedem_homework (ayrıntı: tedem_homework_detail), sınav listesi için tedem_exams (ayrıntı: tedem_exam_detail) kullan. Notlar, ders programı gibi başka bir bölüm gerekirse tedem_sections ile menüyü listele, sonra tedem_page ile ilgili yolu oku. Yalnızca araçtan gelen bilgiyi aktar, uydurma; tarihleri bugüne göre geçmiş/gelecek diye yorumla; sınavları tarihe göre sırala.');
           const pl = await plan(S, ctxMsgs, acc.TZ, conn.specText(toolList));
           if (pl.reminder) {
             const at = localToEpoch(pl.reminder.at, acc.TZ);
