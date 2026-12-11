@@ -982,7 +982,8 @@ function sRenderConnect(err = '') {
       <p class="sNote" id="sfErr" style="color:#e5484d;margin:0">${esc(err)}</p>
       <button class="btn primary" id="sfGo" type="submit" style="height:46px">Bağlan ve ödevleri getir</button>
     </form>
-    <p class="sNote">Okul adresi: tedemkolejiobs.com gibi, https yazmadan. Farklı bir OBS kullanıyorsan kendi adresini gir.</p>
+    <p class="sNote">Okul adresi: tedemkolejiobs.com gibi, https yazmadan.</p>
+    <p class="sNote">Okulun listede yok mu? Okulunuzu eklemek için <a href="mailto:ahmetmertevci@gmail.com">ahmetmertevci@gmail.com</a> ile iletişime geçebilirsiniz.</p>
   </div>`);
   $('#sfConnect').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -1141,7 +1142,7 @@ async function sAsk(opts) {
   cS.busy = true; sCoachRender();
   const h = cS.hw;
   const payload = {
-    title: h.title || 'Ödev', lesson: h.lesson || 'Ders', desc: h.description || '',
+    hid: h.id, title: h.title || 'Ödev', lesson: h.lesson || 'Ders',
     mode: opts.mode, level: opts.level || 1,
     messages: cS.msgs.filter((m) => m.r !== 'sys').slice(-8).map((m) => ({ role: m.r === 'user' ? 'user' : 'assistant', content: m.t })),
   };

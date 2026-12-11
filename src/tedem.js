@@ -8,20 +8,28 @@ const b64 = (bytes) => { let s = ''; const u = new Uint8Array(bytes); for (let i
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const UA = { 'user-agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36 Glassly' };
 const TIMEOUT = 15000;
+const SCHOOLS = ['tedemkolejiobs.com'];
+const CONTACT = 'ahmetmertevci@gmail.com';
 
 const fail = (msg, status = 400) => Object.assign(new Error(msg), { status });
 
 export function createTedem(db, env) {
   // ---- şifreleme (bağlantılarla aynı yöntem, ayrı anahtar)
   let keyP;
-  const cryptoKey = () => (keyP ||= crypto.subtle.digest('SHA-256', enc.encode('glassly-tedem|' + (env.GLASSLY_SECRET_KEY || env.GLASSLY_GOOGLE_CLIENT_SECRET || env.GLASSLY_DEVELOPER || 'glassly')))
-    .then((h) => crypto.subtle.importKey('raw', h, 'AES-GCM', false, ['encrypt', 'decrypt'])));
+  // Anahtar yoksa (depodaki sabit bir yazıdan türetmek yerine) hiç saklamayız.
+  const cryptoKey = () => {
+    const secret = env.GLASSLY_SECRET_KEY || env.GLASSLY_GOOGLE_CLIENT_SECRET;
+    if (!secret) throw fail('Okul bağlantısı için sunucuda GLASSLY_SECRET_KEY tanımlı olmalı.', 500);
+    return (keyP ||= crypto.subtle.digest('SHA-256', enc.encode('glassly-tedem|' + secret))
+      .then((h) => crypto.subtle.importKey('raw', h, 'AES-GCM', false, ['encrypt', 'decrypt'])));
+  };
   async function seal(obj) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, await cryptoKey(), enc.encode(JSON.stringify(obj)));
     return b64(iv) + '.' + b64(ct);
   }
   async function openConn(s) {
+    await cryptoKey();
     try {
       const [iv, ct] = String(s).split('.');
       return JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) }, await cryptoKey(), unb64(ct))));
@@ -40,6 +48,8 @@ export function createTedem(db, env) {
     if (url.protocol !== 'https:') throw fail('Okul adresi https:// ile başlamalı.');
     const h = url.hostname.toLowerCase();
     if (!h.includes('.') || /^[\d.]+$/.test(h) || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) throw fail('Geçerli bir alan adı gir.');
+    const allowed = [...SCHOOLS, ...String(env.GLASSLY_TEDEM_HOSTS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)];
+    if (!allowed.some((d) => h === d || h.endsWith('.' + d))) throw fail('Bu okul henüz desteklenmiyor. Okulunuzu eklemek için ' + CONTACT + ' adresiyle iletişime geçebilirsiniz.', 403);
     return url.origin;
   }
 
@@ -106,7 +116,7 @@ export function createTedem(db, env) {
 
     const jar = mergeCookies([], setCookies(r));
     const j = await jsonOf(r);
-    const ok = !!(j && (j.success === true || j.success === 1 || j.result === true)) || /^(301|302|303)$/.test(String(r.status));
+    const ok = !!(j && (j.success === true || j.success === 1 || j.result === true));
     if (!ok) {
       const msg = (j && (j.message || j.msg || j.error)) || 'Giriş başarısız. TC kimlik no ve şifreni kontrol et.';
       throw fail(String(msg).slice(0, 200), 401);
