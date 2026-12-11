@@ -394,6 +394,17 @@ async function webApi(request, p, ctx, { db, acc, S, env }) {
           if (tedemTools.length) notes.push('Kullanıcının TEDEM okul hesabı bağlı. Ödev listesi için tedem_homework (ayrıntı: tedem_homework_detail), sınav için tedem_exams kullan: kullanıcı "sınav" dediğinde deneme sınavlarını (puan, net, sıralama, ders başarısı) kastediyordur, bunu ödevle karıştırma ve sınav sorusunda tedem_homework çağırma. Notlar, ders programı gibi başka bir bölüm gerekirse tedem_sections ile menüyü listele, sonra tedem_page ile ilgili yolu oku. Yalnızca araçtan gelen bilgiyi aktar, uydurma; tarihleri bugüne göre geçmiş/gelecek diye yorumla; sınavları tarihe göre sırala.');
           const pl = await plan(S, ctxMsgs, acc.TZ, conn.specText(toolList));
           // Okul verisi araçla geliyorsa internette arama yapılmasın (alakasız kaynaklar göstermesin)
+          // Okul soruları ("son sınav puanım kaç", "yapmadığım ödev var mı"): yönlendirici şaşırsa ya da
+          // yazım hatası olsa bile doğru okul aracına git; internete düşme.
+          const schoolAsk = lastUser.length < 200 && /s[ıiIİ]nav|deneme|\b[öoÖO]dev/i.test(lastUser)
+            && /kaç|ne zaman|\bson|puan|\bnet|sonuç|başarı|listele|göster|var m[ıiuü]|yaklaşan|teslim|özetle|yapmad|hangi|neler|\bbenim/i.test(lastUser);
+          if (schoolAsk && tedemTools.length && !pl.image && !pl.reminder && !(pl.action && /^tedem_/.test(pl.action.tool))) {
+            pl.action = { tool: /s[ıiIİ]nav|deneme/i.test(lastUser) ? 'tedem_exams' : 'tedem_homework', args: {} };
+          }
+          if (schoolAsk && !tedemTools.length) {
+            pl.search = null;
+            notes.push('Kullanıcı okul bilgisini (sınav/ödev) soruyor ama TEDEM okul hesabı bağlı değil ya da bağlantı okunamadı. İnternetten bilgi uydurma; TEDEM Okul bölümünden okul hesabını (TC + OBS şifresi) bir kez bağlaması ya da yeniden bağlaması gerektiğini kısaca söyle.');
+          }
           if (pl.action && /^tedem_/.test(pl.action.tool)) pl.search = null;
           if (pl.reminder) {
             const at = localToEpoch(pl.reminder.at, acc.TZ);
