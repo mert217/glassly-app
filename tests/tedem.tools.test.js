@@ -27,12 +27,12 @@ function resp(body, { status = 200, type = 'application/json', cookies = [] } = 
   };
 }
 
-function installFakeOBS() {
+function installFakeOBS({ deneme = false } = {}) {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     const u = new URL(String(url));
     const p = u.pathname;
-    calls.push({ path: p, method: init.method || 'GET', query: u.search });
+    calls.push({ path: p, method: init.method || 'GET', query: u.search, body: String(init.body || '') });
     if (p === '/require/class/login.php') return resp({ success: true }, { cookies: ['OBSID=abc; path=/'] });
     if (!/OBSID=abc/.test(init.headers?.cookie || '')) return resp({ error: 'oturum yok' }, { status: 401 });
     if (p === '/require/menuLoader.php') {
@@ -43,6 +43,20 @@ function installFakeOBS() {
       const id = u.searchParams.get('id');
       const desc = id === '101' ? 'Kitap sayfa 42-45 arası sorular' : 'Sayfa 10, paragraf testi';
       return resp({ data: { description: desc, teacherComment: 'Özenli yap', konuAd: 'Türev', attachFiles: [{ fileName: 'test.pdf', fileId: '9' }] } });
+    }
+    if (deneme && p === '/pages/student/require/examDashboard.php') {
+      if (!/request=getStudentExams/.test(String(init.body)) || !/examType=SBS/.test(String(init.body))) return resp({ error: 'istek' });
+      return resp({
+        kpi: { examCount: 2, avgPoint: '380.5', lastPoint: '402', maxPoint: '402', avgSuccess: 71 },
+        lessonSuccess: [{ lesson: 'Matematik', successRate: 64 }, { lesson: 'Türkçe', successRate: 88 }],
+        exams: [
+          { examName: 'LGS Deneme 2', examDate: '12.12.2026', point: '402', net: '71.33', dogru: 75, yanlis: 11, questionCount: 90, SD: 3, GD: 120 },
+          { examName: 'LGS Deneme 1', examDate: '28.11.2026', point: '359', net: '60.00', dogru: 66, yanlis: 18, questionCount: 90, SD: 7, GD: 340 },
+        ],
+      });
+    }
+    if (deneme && p === '/pages/student/require/studentGeneralList.php') {
+      return resp({ data: { students: [{ dbsInfo: { list: [{ sinavAd: 'Tarama 1', sinavTarih: '05.12.2026', Puan: '88', D1: 5, D2: 3, Y1: 2, Y2: 1, SS1: 5, SS2: 5 }] } }] } });
     }
     if (p === '/obsapi/exam/getExamProgram') return resp({ data: EXAMS });          // gerçek uç
     if (p === '/obsapi/exam/getExamDetail') return resp({ data: { examName: 'Matematik Yazılı Sınavı', lessonName: 'Matematik', description: 'Türev ve limit', attachFiles: [{ fileName: 'konular.pdf', fileId: '3' }] } });
@@ -84,7 +98,7 @@ test('TEDEM ödev, sınav ve menü bilgisini sohbete taşır', async (t) => {
   t.after(() => { delete globalThis.fetch; });
 
   const db = fakeDB();
-  const tedem = createTedem(db, { GLASSLY_SECRET_KEY: 'test-anahtar' });
+  const tedem = createTedem(db, { GLASSLY_SECRET_KEY: 'test-anahtar', GLASSLY_TEDEM_HOSTS: 'example.com' });
 
   assert.equal((await tedem.chatTools('u1')).length, 0, 'bağlı değilken araç olmamalı');
 
@@ -144,4 +158,31 @@ test('TEDEM ödev, sınav ve menü bilgisini sohbete taşır', async (t) => {
   // izin verilmeyen yollar
   await assert.rejects(() => byName.tedem_page.run({ path: 'https://baska-site.com/x' }));
   await assert.rejects(() => byName.tedem_page.run({ path: '/obsapi/../../../etc/passwd' }));
+});
+
+test('"sınav" deneme sınavlarını getirir, ödev uçlarına gitmez', async (t) => {
+  const calls = installFakeOBS({ deneme: true });
+  t.after(() => { delete globalThis.fetch; });
+
+  const tedem = createTedem(fakeDB(), { GLASSLY_SECRET_KEY: 'test-anahtar', GLASSLY_TEDEM_HOSTS: 'example.com' });
+  await tedem.login('u1', 'obs.example.com', '12345', 'sifre');
+  const T = Object.fromEntries((await tedem.chatTools('u1')).map((x) => [x.name, x]));
+
+  assert.match(T.tedem_exams.description, /DENEME SINAV/);
+  const r = await T.tedem_exams.run({});
+  assert.equal(r.kind, 'deneme');
+  assert.equal(r.summary.averagePoint, 380.5);
+  assert.equal(r.summary.lastPoint, 402);
+  assert.equal(r.exams.length, 2);
+  assert.equal(r.exams[0].title, 'LGS Deneme 1', 'tarihe göre eskiden yeniye');
+  assert.equal(r.exams[1].point, 402);
+  assert.equal(r.exams[1].correct, 75);
+  assert.equal(r.exams[1].classRank, 3);
+  assert.equal(r.lessonSuccess.find((x) => x.lesson === 'Matematik').successPercent, 64);
+  assert.equal(r.tarama[0].net, 7);
+  assert.equal((await T.tedem_exams.run({ ders: 'türkçe' })).lessonSuccess.length, 1);
+
+  const post = calls.find((c) => c.path === '/pages/student/require/examDashboard.php');
+  assert.equal(post.method, 'POST');
+  assert.ok(!calls.some((c) => /homework/i.test(c.path)), 'sınav sorusu ödev uçlarını çağırmamalı');
 });

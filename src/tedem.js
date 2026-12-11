@@ -314,6 +314,56 @@ export function createTedem(db, env) {
     return { id: String(id), note: 'Bu sınav için ayrı bir ayrıntı sayfası yok; listedeki tarih, ders ve öğretmen bilgisi kullanılabilir.' };
   }
 
+  // ---------------------------------------------------------------- deneme sınavları
+  // Android uygulamasındaki "Sınavlar" ekranıyla aynı uçlar: examDashboard.php (SBS deneme sınavları)
+  // ve studentGeneralList.php (tarama sınavları). Yol, bağlantıda saklı öğrenci/veli klasöründen gelir.
+  async function postForm(uid, file, form) {
+    const c = await readConn(uid);
+    const dir = String(c.path || 'pages/student').replace(/^\/+|\/+$/g, '');
+    if (!/^pages\/[\w-]+$/.test(dir)) throw fail('Okul yolu geçersiz.', 400);
+    const r = await call(uid, `/${dir}/require/${file}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-requested-with': 'XMLHttpRequest' },
+      body: new URLSearchParams(form).toString(),
+    });
+    if (r.status !== 200) return null;
+    const j = await jsonOf(r);
+    return j && typeof j === 'object' && !j.error ? j : null;
+  }
+
+  async function denemeExams(uid) {
+    const ex = await postForm(uid, 'examDashboard.php', { request: 'getStudentExams', examType: 'SBS' });
+    if (!ex) throw fail('Deneme sınavı bilgisi okul panelinden alınamadı.', 502);
+    const g = (await postForm(uid, 'studentGeneralList.php', {
+      request: 'getStudentGeneralList', studentList: '0', teacherInfo: '0', exams: '0', dbs: '2',
+      attendance: '0', exam: '0', homework: '0', course1: '0', course2: '0', library: '0',
+    }).catch(() => null)) || {};
+    const st = ((g.data || {}).students || [{}])[0] || {};
+
+    const denemeler = (Array.isArray(ex.exams) ? ex.exams : []).map((e) => ({
+      title: String(e.examName || 'Deneme sınavı').trim(),
+      date: String(e.examDate || '').trim(),
+      at: dueOf(e.examDate),
+      point: num(e.point), net: num(e.net),
+      correct: num(e.dogru), wrong: num(e.yanlis), questions: num(e.questionCount),
+      classRank: e.SD ?? null, generalRank: e.GD ?? null,
+    })).sort((a, b) => String(a.at || '9').localeCompare(String(b.at || '9')));
+
+    const k = ex.kpi || {};
+    const tarama = (((st.dbsInfo || {}).list) || []).map((d) => {
+      let D = 0, Y = 0, S = 0;
+      for (let i = 1; i <= 10; i++) { D += +d['D' + i] || 0; Y += +d['Y' + i] || 0; S += +d['SS' + i] || 0; }
+      return { title: String(d.sinavAd || 'Tarama sınavı').trim(), date: String(d.sinavTarih || '').trim(), point: num(d.Puan), correct: D, wrong: Y, questions: S, net: Math.round((D - Y / 3) * 100) / 100 };
+    });
+    return {
+      kind: 'deneme',
+      summary: { count: num(k.examCount) ?? denemeler.length, averagePoint: num(k.avgPoint), lastPoint: num(k.lastPoint), maxPoint: num(k.maxPoint), averageSuccessPercent: num(k.avgSuccess) },
+      exams: denemeler.slice(-40),
+      lessonSuccess: (Array.isArray(ex.lessonSuccess) ? ex.lessonSuccess : []).map((l) => ({ lesson: String(l.lesson || l.name || l.title || 'Ders'), successPercent: num(l.successRate ?? l.rate) })),
+      tarama: tarama.slice(-30),
+    };
+  }
+
   // ---------------------------------------------------------------- sohbet araçları (salt okuma)
   // Sohbette "ödevlerimi özetle", "sınavlarım ne zaman" gibi sorular bu araçlarla yanıtlanır.
   // Yalnızca okulun kendi alanındaki GET isteklerine izin verilir; yazma işlemi yapılmaz.
@@ -406,23 +456,26 @@ export function createTedem(db, env) {
       async ({ id }) => detail(uid, id));
 
     add('tedem_exams',
-      'Öğrencinin yaklaşan sınavlarını tarih, ders, öğretmen, saat, süre ve konu bilgisiyle getirir. Sınavlarla ilgili her soruda önce bunu çağır; okulun sınav sayfasını kendisi bulur.',
-      { ders: 'İsteğe bağlı ders süzgeci, ör. Matematik', ogretmen: 'İsteğe bağlı öğretmen süzgeci, ör. Gizem' }, [],
+      'Öğrencinin DENEME SINAVLARINI getirir: sınav adı, tarih, puan, net, doğru/yanlış, sınıf ve genel sıralama, ortalama/son/en yüksek puan, ders başarı oranları ve tarama sınavları. Kullanıcı "sınav", "deneme", "net", "puan", "sonuç" ya da "başarım" derse HER ZAMAN bunu çağır. Sınav için tedem_homework (ödev) çağırma, sınavı ödevle karıştırma.',
+      { ders: 'İsteğe bağlı ders süzgeci, ör. Matematik (ders başarı oranlarını süzer)', ogretmen: 'Yalnızca yedek sınav takviminde: öğretmen süzgeci' }, [],
       async ({ ders, ogretmen } = {}) => {
-        const r = await exams(uid);
-        let list = r.exams;
-        if (ders) list = list.filter((x) => low(`${x.lesson} ${x.title}`).includes(low(ders).trim()));
-        if (ogretmen) list = list.filter((x) => low(x.teacher).includes(low(ogretmen).trim()));
-        const now = Date.now();
-        return {
-          count: list.length,
-          upcoming: list.filter((x) => !x.at || new Date(x.at).getTime() >= now).length,
-          exams: list,
-        };
+        try {
+          const r = await denemeExams(uid);
+          if (ders) r.lessonSuccess = r.lessonSuccess.filter((x) => low(x.lesson).includes(low(ders).trim()));
+          return r;
+        } catch (e) {
+          // Deneme ucu yoksa okulun yazılı sınav takvimine düş
+          const r = await exams(uid);
+          let list = r.exams;
+          if (ders) list = list.filter((x) => low(`${x.lesson} ${x.title}`).includes(low(ders).trim()));
+          if (ogretmen) list = list.filter((x) => low(x.teacher).includes(low(ogretmen).trim()));
+          const now = Date.now();
+          return { kind: 'takvim', count: list.length, upcoming: list.filter((x) => !x.at || new Date(x.at).getTime() >= now).length, exams: list };
+        }
       });
 
     add('tedem_exam_detail',
-      'Bir sınavın ayrıntısını getirir: konular, açıklama, öğretmen notu ve ek dosyalar.',
+      'Yalnızca tedem_exams yazılı sınav takvimi (kind: takvim) döndürdüyse: bir sınavın konuları, açıklaması ve öğretmen notu. Deneme sınavlarında ayrıntı sayfası yoktur.',
       { id: 'Sınav kimliği (tedem_exams sonucundaki id)' }, ['id'],
       async ({ id }) => examDetail(uid, id));
 
@@ -439,5 +492,5 @@ export function createTedem(db, env) {
     return T;
   }
 
-  return { login, logout: drop, status, homework, detail, exams, examDetail, chatTools };
+  return { login, logout: drop, status, homework, detail, exams, denemeExams, examDetail, chatTools };
 }

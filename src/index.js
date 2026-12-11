@@ -391,7 +391,7 @@ async function webApi(request, p, ctx, { db, acc, S, env }) {
           // TEDEM okul hesabı bağlıysa ödev/sınav araçları da sohbette kullanılabilir
           const tedemTools = await createTedem(db, env).chatTools(me.id).catch(() => []);
           toolList.push(...tedemTools);
-          if (tedemTools.length) notes.push('Kullanıcının TEDEM okul hesabı bağlı. Ödev listesi için tedem_homework (ayrıntı: tedem_homework_detail), sınav listesi için tedem_exams (ayrıntı: tedem_exam_detail) kullan. Notlar, ders programı gibi başka bir bölüm gerekirse tedem_sections ile menüyü listele, sonra tedem_page ile ilgili yolu oku. Yalnızca araçtan gelen bilgiyi aktar, uydurma; tarihleri bugüne göre geçmiş/gelecek diye yorumla; sınavları tarihe göre sırala.');
+          if (tedemTools.length) notes.push('Kullanıcının TEDEM okul hesabı bağlı. Ödev listesi için tedem_homework (ayrıntı: tedem_homework_detail), sınav için tedem_exams kullan: kullanıcı "sınav" dediğinde deneme sınavlarını (puan, net, sıralama, ders başarısı) kastediyordur, bunu ödevle karıştırma ve sınav sorusunda tedem_homework çağırma. Notlar, ders programı gibi başka bir bölüm gerekirse tedem_sections ile menüyü listele, sonra tedem_page ile ilgili yolu oku. Yalnızca araçtan gelen bilgiyi aktar, uydurma; tarihleri bugüne göre geçmiş/gelecek diye yorumla; sınavları tarihe göre sırala.');
           const pl = await plan(S, ctxMsgs, acc.TZ, conn.specText(toolList));
           // Okul verisi araçla geliyorsa internette arama yapılmasın (alakasız kaynaklar göstermesin)
           if (pl.action && /^tedem_/.test(pl.action.tool)) pl.search = null;
